@@ -308,7 +308,7 @@ internal sealed partial class DesktopView
     {
         if (folderPick is not null) return;
         folderApply = apply;
-        folderPick = WinFolderDialog.Pick(title, current);
+        folderPick = OperatingSystem.IsMacOS() ? Platform.Specific.Mac.MacDesktop.PickFolder(title, current) : WinFolderDialog.Pick(title, current);
     }
     void PollFolderPick()
     {

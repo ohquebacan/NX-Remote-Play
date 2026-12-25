@@ -1130,6 +1130,7 @@ internal sealed partial class DesktopView : View
                     SetVolume(volume);
                 }), direction => SetVolume(Math.Clamp(opt.DefaultVolume + direction * 5, 0, 100))));
                 items.Add(Toggle("chip", "Show FPS over the picture", "Shows how many pictures per second the app is really putting on screen, in a corner of the picture, even in full screen or with the interface hidden. A steady number matching the Switch's frame rate (30 or 60) means a smooth stream. Low or jumping numbers point to a network, USB or console problem, or to an upscaling method this computer cannot keep up with. Stream info also shows the rate arriving from the console.", () => opt.ShowFpsOverlay, value => opt.ShowFpsOverlay = value));
+                if (OperatingSystem.IsWindows())
                 {
                     items.Add(Toggle("video", "Virtual camera (OBS, Discord, Zoom)", "Shows the game picture as a camera named NX Remote Play Camera that other programs can pick, such as OBS, Discord, Zoom or Chrome. It is only the picture: not this window, its buttons, or the dots of streamer mode. Install the camera once with the next row (that also turns this on). Nothing is converted unless a program is using the camera, and the camera shows a dark picture while no stream is running. The app writes what the camera is doing to desktop-video.log.", () => opt.VirtualCamera, value => { opt.VirtualCamera = value; NxRemotePlay.Client.Targets.VirtualCameraFeed.Apply(value); }));
                     items.Add(new("video", NxRemotePlay.Client.Targets.VirtualCameraFeed.IsInstalled ? "Remove the virtual camera" : "Install the virtual camera", "Adds or removes the camera for your Windows account only, so it needs no administrator rights. The app copies a small file to your AppData folder and registers it; programs that are already open need a restart to see the camera. Browsers and camera programs keep the file open while they run, so after Remove the old file may stay until they are closed; installing again always works. Windows privacy settings must allow desktop apps to use the camera. Only 64-bit programs can use it.", Value: NxRemotePlay.Client.Targets.VirtualCameraFeed.Status, Activate: NxRemotePlay.Client.Targets.VirtualCameraFeed.InstallOrRemoveInBackground));
@@ -1442,8 +1443,12 @@ internal sealed partial class DesktopView : View
             bool clipboard = Program.Options.Windows_ScreenToClip ^ Owner.ShiftDown;
             if (clipboard)
             {
-                using var capture = SDLCapture.CaptureTexture(player.Video.TargetTexture);
-                Platform.Specific.Win.WinClipboard.CopyCapture(capture);
+                if (OperatingSystem.IsMacOS()) Platform.Specific.Mac.MacDesktop.CopyCapture(player.Video.TargetTexture);
+                else
+                {
+                    using var capture = SDLCapture.CaptureTexture(player.Video.TargetTexture);
+                    Platform.Specific.Win.WinClipboard.CopyCapture(capture);
+                }
                 Notify("Screenshot copied", "To the clipboard", Good, 4, sidebar: true);
             }
             else

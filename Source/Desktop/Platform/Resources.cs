@@ -15,6 +15,9 @@ namespace NxRemotePlay.Client.Platform
 
         public static string? SettingsStorePath()
         {
+            // Writing inside a Mac app would break its signature.
+            if (OperatingSystem.IsMacOS())
+                return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "NX-Remote-Play");
             return AppContext.BaseDirectory;
         }
 

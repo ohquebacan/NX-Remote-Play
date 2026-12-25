@@ -100,7 +100,7 @@ namespace NxRemotePlay.Client
                 LoadEnglishStrings();
 
                 SdlCtx = new();
-                Platform.Specific.Win.AntiInject.Initialize();
+                if (OperatingSystem.IsWindows()) Platform.Specific.Win.AntiInject.Initialize();
                 Instance = new ClientApp();
 
                 Instance.Initialize();
@@ -146,6 +146,7 @@ namespace NxRemotePlay.Client
                     Program.Options = Options.FromJson(set);
                     Console.WriteLine("Settings loaded");
                 }
+                if (OperatingSystem.IsWindows())
                 {
                     NxRemotePlay.Client.Targets.VirtualCameraFeed.Apply(Program.Options.VirtualCamera && NxRemotePlay.Client.Targets.VirtualCameraFeed.IsInstalled);
                     NxRemotePlay.Client.Targets.VirtualCameraFeed.CleanOldCopiesQuietly();

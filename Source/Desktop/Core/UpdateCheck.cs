@@ -11,9 +11,11 @@ namespace NxRemotePlay.Client.Core;
 // web page; see COMPATIBILITY.md "Update check".
 internal static class UpdateCheck
 {
-    public const string ReleasesPage = "https://github.com/ElectroTamp/NX-Remote-Play/releases";
-    public const string ReleasesPageLabel = "github.com/ElectroTamp/NX-Remote-Play/releases";
-    const string ReleasesApi = "https://api.github.com/repos/ElectroTamp/NX-Remote-Play/releases?per_page=10";
+    // The Mac app is published in the OH! QUE BACAN fork, not in the original project.
+    static readonly string Repository = OperatingSystem.IsMacOS() ? "ohquebacan/NX-Remote-Play" : "ElectroTamp/NX-Remote-Play";
+    public static readonly string ReleasesPage = $"https://github.com/{Repository}/releases";
+    public static readonly string ReleasesPageLabel = $"github.com/{Repository}/releases";
+    static readonly string ReleasesApi = $"https://api.github.com/repos/{Repository}/releases?per_page=10";
 
     public enum State { NotChecked, Checking, UpToDate, Available, Failed }
 

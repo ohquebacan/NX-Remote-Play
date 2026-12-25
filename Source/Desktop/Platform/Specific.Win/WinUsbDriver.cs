@@ -31,7 +31,7 @@ namespace NxRemotePlay.Client.Platform.Specific.Win
 
         public static UsbDriverState GetState()
         {
-            {}
+            if (!OperatingSystem.IsWindows()) return UsbDriverState.Unknown;   // only Windows needs a driver
             try
             {
                 using var set = SetupDiGetClassDevs(IntPtr.Zero, HardwareId, IntPtr.Zero, GetClassDevsFlags.DIGCF_ALLCLASSES | GetClassDevsFlags.DIGCF_PRESENT);

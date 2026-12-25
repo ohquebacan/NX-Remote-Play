@@ -21,7 +21,7 @@ namespace NxRemotePlay.Client.Platform
             _ => ""
         };
 
-        static string BundledOsNativeFolder => Path.Combine(Resources.RuntimesFolder, $"win{ArchName}", "native");
+        static string BundledOsNativeFolder => Path.Combine(Resources.RuntimesFolder, (OperatingSystem.IsMacOS() ? "osx" : $"win{ArchName}"), "native");
 
         public static string? LibLoaderOverride = null;
 
@@ -38,7 +38,10 @@ namespace NxRemotePlay.Client.Platform
 
         static IEnumerable<string> FindNativeLibrary(string libraryName)
         {
-            const string libext = ".dll";
+            // The Mac libraries are universal, and their version goes after a dot: avcodec-59 is libavcodec.59.dylib.
+            string libext = OperatingSystem.IsMacOS() ? ".dylib" : ".dll";
+            if (OperatingSystem.IsMacOS())
+                libraryName = Regex.Replace(libraryName, @"^(lib)?(av\w+|sw\w+|postproc)-(\d+)$", "$1$2.$3");
 
             if (!libraryName.EndsWith(libext))
                 libraryName += libext;
