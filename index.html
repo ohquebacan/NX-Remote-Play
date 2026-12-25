@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en"
+  ><head
+    ><meta charset="utf-8" /><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' wss: https://api.github.com; object-src 'none'; base-uri 'none'; form-action 'self'" /><meta name="robots" content="noindex" /><meta name="referrer" content="no-referrer" /><meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#08060b" /><meta
+      name="apple-mobile-web-app-capable"
+      content="yes" /><meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <title>OQB Remote Play</title
+    ><link rel="stylesheet" href="app.css" /><link rel="manifest" href="manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" /><meta
+      name="apple-mobile-web-app-title"
+      content="OQB Remote Play"
+  /></head>
+  <body><svg hidden aria-hidden="true"><symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol><symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9.5v5h3.500L12 18.500v-13L7.500 9.500zM15.500 9a4 4 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/></symbol><symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM16 9.500l5 5M21 9.500l-5 5"/></symbol><symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11.500 12 4.500l8 7M6.500 10v9h11v-9"/></symbol><symbol id="i-pad" viewBox="0 0 24 24"><path d="M7.500 7h9a4.500 4.500 0 0 1 4.400 3.700l.9 4.800a2.200 2.200 0 0 1-4 1.500L16 14.500H8L6.200 17a2.200 2.200 0 0 1-4-1.500l.9-4.800A4.500 4.500 0 0 1 7.500 7zM8 9.500v3M6.500 11h3M15.500 10.500h.01M17.500 12h.01"/></symbol><symbol id="i-buttons" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="3"/><circle cx="8" cy="12" r="2"/><path d="M15 11h.01M17.500 13h.01"/></symbol><symbol id="i-touch" viewBox="0 0 24 24"><path d="M9 11V5.500a1.700 1.700 0 0 1 3.400 0V11l4.800 1a2.300 2.300 0 0 1 1.800 2.500l-.5 3.500a3 3 0 0 1-3 2.500h-3a4 4 0 0 1-3.300-1.700L5.500 14.500c-.8-1.200.8-2.600 2-1.500L9 14.500"/></symbol><symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.500 12S6 5.800 12 5.800 21.500 12 21.500 12 18 18.200 12 18.200 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="2.800"/></symbol><symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol><symbol id="i-go" viewBox="0 0 24 24"><path d="M9 5.500 15.500 12 9 18.500"/></symbol></svg>
+    <section id="join">
+      <header class="join-head"
+        ><img src="assets/app_logo.png" alt="" /><b>OQB Remote Play</b><span id="net" class="net">Online</span></header
+      >
+      <main class="join-main">
+        <form id="joinForm" class="room" novalidate>
+          <img class="room-switch" src="assets/consola.png" alt="" />
+          <h1>Join the room</h1>
+          <p class="room-sub">Enter the ID and password shown on the other Switch.</p>
+          <div class="codes">
+            <div class="field"
+              ><label for="sessionId">ID</label
+              ><div class="code"
+                ><input
+                  id="sessionId"
+                  name="sessionId"
+                  type="text"
+                  required
+                  autocomplete="off"
+                  autocorrect="off"
+                  autocapitalize="characters"
+                  spellcheck="false"
+                  enterkeyhint="next" /><span class="boxes" aria-hidden="true"
+                  ><i></i><i></i><i></i><i></i><i></i></span></div
+            ></div>
+            <div class="field"
+              ><label for="password">Password</label
+              ><div class="code"
+                ><input
+                  id="password"
+                  name="password"
+                  type="text"
+                  required
+                  autocomplete="off"
+                  autocorrect="off"
+                  autocapitalize="characters"
+                  spellcheck="false"
+                  enterkeyhint="go" /><span class="boxes" aria-hidden="true"
+                  ><i></i><i></i><i></i><i></i><i></i></span></div
+            ></div>
+          </div>
+          <p id="joinStatus" class="room-note" role="status" hidden></p>
+          <div class="field name"
+            ><label for="nickname">Your name <span>(optional)</span></label
+            ><input
+              id="nickname"
+              name="nickname"
+              type="text"
+              maxlength="24"
+              autocomplete="nickname"
+              spellcheck="false"
+              placeholder="Shown to the host"
+              enterkeyhint="go"
+          /></div>
+          <button id="connect" type="submit">Join</button>
+        </form>
+        <div class="join-side">
+          <section class="help" aria-labelledby="helpTitle"
+            ><h2 id="helpTitle">Where do I find the codes?</h2
+            ><ol
+              ><li>On the Mac or PC, open OQB Remote Play and connect the Switch by USB.</li
+              ><li>Choose Invite, then open the link or scan the QR code. You join without typing anything.</li
+              ><li>Asked for codes? They are the ID and password on that same screen.</li></ol
+            ></section
+          >
+          <button id="streamerJoin" type="button" class="option" role="switch" aria-checked="false"
+            ><span class="option-text">Hide the ID and password<small>For when you share your screen</small></span
+            ><span class="switch" aria-hidden="true"></span
+          ></button>
+          <div class="option-group" id="installGroup" hidden>
+            <button id="installJoin" type="button" class="option"
+              ><span class="option-text">Add it to your Home Screen<small>It opens in full screen</small></span
+              ><svg class="arrow" viewBox="0 0 9 16" aria-hidden="true"><path d="M1.5 1.5 7.5 8l-6 6.5" /></svg
+            ></button>
+            <p id="iosHint" class="option-more" hidden
+              >Tap the Share button in Safari, choose Add to Home Screen, then open OQB Remote Play from there.</p
+            >
+          </div>
+          <details class="option-group">
+            <summary class="option"
+              ><span class="option-text">More options<small>Updates and more information</small></span
+              ><svg class="arrow" viewBox="0 0 9 16" aria-hidden="true"><path d="M1.5 1.5 7.5 8l-6 6.5" /></svg
+            ></summary>
+            <div class="option-more">
+              <button id="updateJoin" type="button">Check for updates<em data-update-status>Not checked</em></button>
+              <button id="exportLogsJoin" type="button">Export logs</button>
+              <a href="https://github.com/ohquebacan/NX-Remote-Play/releases" target="_blank" rel="noopener">See all versions</a>
+              <p class="based">Based on NX Remote Play, by ElectroTamp. GPL-2.0 license.</p>
+            </div>
+          </details>
+        </div>
+      </main>
+      <footer class="join-foot">OQB Remote Play</footer>
+    </section>
+    <section id="player" hidden>
+      <header id="topBar"
+        ><i class="dot"></i><p class="live"><span id="state" role="status">Connecting</span><small
+          ><span id="statFps">– FPS</span><span id="statRes" hidden></span><span id="statRtt" hidden></span></small></p
+        ><span class="spacer"></span
+        ><button id="soundBar" type="button" class="pill" aria-label="Sound" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-mute" /></svg></button
+        ><button id="hideUi" type="button" class="pill" title="Hide the interface (H)"><svg class="ic" aria-hidden="true"><use href="#i-eye" /></svg><span>Hide UI</span></button
+        ><button id="menu" type="button" class="pill" aria-expanded="true" aria-controls="panel" aria-label="Menu"
+          ><svg class="ic" aria-hidden="true"><use href="#i-menu" /></svg><span class="lbl">Menu</span></button
+      ></header>
+      <div id="viewport"
+        ><video id="video" autoplay playsinline muted></video
+        ><img id="home" alt="Switch screen" hidden /><p id="waiting">Waiting for the picture…</p
+        ><pre id="stats" aria-live="off"></pre><span id="fpsPill">– FPS</span></div
+      >
+      <aside id="panel">
+        <div class="tiles">
+          <button id="fullscreen" type="button" class="tile"><svg class="ic" aria-hidden="true"><use href="#i-full" /></svg><span>Fullscreen</span></button>
+          <button id="sound" type="button" class="tile" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-mute" /></svg><em>Off</em><span>Sound</span></button>
+          <button id="homeTile" type="button" class="tile"><svg class="ic" aria-hidden="true"><use href="#i-home" /></svg><span>HOME</span></button>
+          <button id="padToggle" type="button" class="tile" aria-pressed="true" title="Off: this page sends no gamepad, keyboard or HOME input and takes no player place on the Switch"><svg class="ic" aria-hidden="true"><use href="#i-pad" /></svg><em>On</em><span>Controller</span></button>
+          <button id="padsToggle" type="button" class="tile" aria-pressed="false" aria-controls="controls"><svg class="ic" aria-hidden="true"><use href="#i-buttons" /></svg><em>Off</em><span>On-screen buttons</span></button>
+          <button id="touch" type="button" class="tile" aria-pressed="false" title="Lets you tap and drag on the picture as the Switch touch screen"><svg class="ic" aria-hidden="true"><use href="#i-touch" /></svg><em>Off</em><span>Touch screen</span></button>
+        </div>
+        <div class="opts">
+          <button id="upscaleToggle" type="button" class="opt" role="switch" aria-checked="false" title="Draws the picture with a sharper enlarging filter when it is shown larger than 1280x720"><span>Sharper picture</span><i class="tog"></i></button>
+          <button id="fillToggle" type="button" class="opt" role="switch" aria-checked="false"><span>Fill the screen<small>Trims the edges a little</small></span><i class="tog"></i></button>
+          <button id="rotateToggle" type="button" class="opt" role="switch" aria-checked="false" title="Turning the phone to landscape hides the interface so the picture fills the screen; turning back brings it back"><span>Full screen on rotate</span><i class="tog"></i></button>
+          <button id="statsToggle" type="button" class="opt" title="Numbers drawn over the picture: frame rate, or full details"><span>Stats on picture</span><em>Off</em><svg class="ic" aria-hidden="true"><use href="#i-go" /></svg></button>
+          <button id="configureRow" type="button" class="opt"><span>Configure controller<small id="controllerRow"></small></span><svg class="ic" aria-hidden="true"><use href="#i-go" /></svg></button>
+        </div>
+        <details class="opts more"
+          ><summary class="opt"><span>More options<small>Updates and more information</small></span><svg class="ic" aria-hidden="true"><use href="#i-go" /></svg></summary>
+          <button id="lightToggle" type="button" class="opt" role="switch" aria-checked="false"><span>Lighter sharpening<small>Try it if the picture stutters</small></span><i class="tog"></i></button>
+          <button id="install" type="button" class="opt" hidden><span>Install as an app</span><svg class="ic" aria-hidden="true"><use href="#i-go" /></svg></button>
+          <button id="updateCheck" type="button" class="opt" title="Asks GitHub whether a newer release is out"><span>Check for updates</span><em data-update-status>Not checked</em></button>
+          <a class="opt" href="https://github.com/ohquebacan/NX-Remote-Play/releases" target="_blank" rel="noopener"><span>See all versions</span><svg class="ic" aria-hidden="true"><use href="#i-go" /></svg></a>
+          <button id="exportLogs" type="button" class="opt" title="Saves this page's log as a text file to send with a problem report"><span>Export logs</span><svg class="ic" aria-hidden="true"><use href="#i-go" /></svg></button>
+          <p class="based">Based on NX Remote Play, by ElectroTamp. GPL-2.0 license.</p>
+        </details>
+        <button id="disconnect" type="button" class="leave">Disconnect</button>
+      </aside>
+      <div id="controls" hidden aria-label="Switch controls">
+        <div class="pad shoulders"
+          ><button class="l" data-key="8">ZL</button><button class="l" data-key="6">L</button
+          ><button data-key="11">&minus;</button><button class="home" data-home="1" aria-label="HOME"><svg class="ic" aria-hidden="true"><use href="#i-home" /></svg></button
+          ><button data-key="10">+</button><button class="r" data-key="7">R</button
+          ><button class="r" data-key="9">ZR</button></div
+        >
+        <div class="pad face"
+          ><div class="side left"
+            ><div class="stick l" data-stick="0" aria-label="Left stick"><span class="knob"></span></div
+            ><div class="dpad"
+              ><svg viewBox="0 0 158 158" aria-hidden="true"><path d="M56 8h46a8 8 0 0 1 8 8v32h32a8 8 0 0 1 8 8v46a8 8 0 0 1-8 8h-32v32a8 8 0 0 1-8 8H56a8 8 0 0 1-8-8v-32H16a8 8 0 0 1-8-8V56a8 8 0 0 1 8-8h32V16a8 8 0 0 1 8-8z" /></svg
+              ><button data-key="13" aria-label="Up">&#9650;&#xFE0E;</button><button data-key="12" aria-label="Left">&#9664;&#xFE0E;</button
+              ><button data-key="14" aria-label="Right">&#9654;&#xFE0E;</button><button data-key="15" aria-label="Down">&#9660;&#xFE0E;</button></div
+            ></div
+          ><div class="side right"
+            ><div class="abxy"
+              ><button data-key="2">X</button><button data-key="3">Y</button
+              ><button data-key="1">B</button><button data-key="0" class="main">A</button></div
+            ><div class="stick r" data-stick="1" aria-label="Right stick"><span class="knob"></span></div
+          ></div></div
+        >
+      </div>
+      <section id="padCard" aria-label="Controller"
+        ><svg class="ic" aria-hidden="true"><use href="#i-pad" /></svg><div><p id="controller" role="status"></p><small id="controllerNote"></small
+          ><select id="controller-select" aria-label="Controller" hidden></select
+          ><small id="controller-save-status" role="status"></small></div
+        ><button id="controller-configure" type="button" class="pill" disabled>Configure</button></section
+      >
+    </section>
+    <section id="controller-mapping" class="sheet" role="dialog" aria-modal="true" aria-labelledby="mappingTitle" hidden
+      ><div class="sheet-card"
+        ><h2 id="mappingTitle">Controller layout</h2
+        ><p>Press a button or move a stick to see its number, then choose where it goes. Controller input pauses while editing.</p
+        ><div id="padLegend" hidden aria-label="What your controller's buttons do on the Switch"></div
+        ><p id="controller-live" role="status"></p><div id="controller-bindings"></div
+        ><nav><button id="controller-save" type="button" class="go">Save layout</button
+          ><button id="controller-reset" type="button">Reset layout</button
+          ><button id="controller-cancel" type="button">Cancel</button></nav></div
+    ></section>
+    <button
+      id="streamCircle"
+      type="button"
+      hidden
+      aria-label="Stream menu. Drag to move."
+      aria-haspopup="menu"
+      aria-expanded="false"
+      ><svg class="ic" aria-hidden="true"><use href="#i-menu" /></svg></button>
+    <div id="streamMenuCatcher" hidden></div>
+    <div id="streamMenu" role="menu" aria-label="Stream menu" hidden></div>
+    <p id="fsHint" role="status" hidden></p>
+    <div id="updateDialog" class="sheet" role="dialog" aria-modal="true" aria-labelledby="updateTitle" hidden
+      ><div class="sheet-card small"
+        ><h2 id="updateTitle">Update available</h2><p id="updateText"></p
+        ><nav><a id="updateOpen" class="go" href="https://github.com/ohquebacan/NX-Remote-Play/releases" target="_blank" rel="noopener">Open releases page</a
+          ><button id="updateLater" type="button">Later</button></nav></div
+    ></div>
+    <div id="fsHelp" class="sheet" role="dialog" aria-modal="true" aria-labelledby="fsHelpTitle" hidden
+      ><div class="sheet-card small"
+        ><h2 id="fsHelpTitle">Full screen on iPhone</h2
+        ><p>On iPhone, a web page cannot hide the browser's bars. Opened from your Home Screen, it can:</p
+        ><ol><li>Tap the Share button in Safari.</li><li>Choose Add to Home Screen.</li><li>Open OQB Remote Play from there and enter the ID and password.</li></ol
+        ><nav><button id="fsHelpOk" type="button" class="go">Got it</button></nav></div
+    ></div>
+    <p id="status" role="status" aria-live="polite">Ready</p>
+    <script src="idioma.js"></script
+    ><script src="controller.js" defer></script
+    ><script src="directo.js" defer></script
+    ><script src="app.js" defer></script
+    ><script src="fsr.js" defer></script
+    ><script src="upscale.js" defer></script></body
+></html>
