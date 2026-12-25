@@ -15,7 +15,7 @@ namespace NxRemotePlay.Client.Targets.FileOutput
     // still holds two is not recorded, so a slow encoder costs recorded pictures and never holds up the stream.
     unsafe sealed class Mp4ShownVideoTarget
     {
-        static readonly string[] Encoders = { "h264_nvenc", "h264_amf", "h264_qsv", "h264_mf" };
+        static readonly string[] Encoders = { "h264_nvenc", "h264_amf", "h264_qsv", "h264_mf", "h264_videotoolbox" };
         const long MinGapUs = 8000;   // the caller asks once per new stream picture; this only bounds a faster stream
         const int TimeBase = 90000;
 

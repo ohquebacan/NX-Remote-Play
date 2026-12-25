@@ -78,11 +78,14 @@ public sealed class BridgeSignalingServer : IAsyncDisposable
             ("/sw.js","sw.js","text/javascript; charset=utf-8"),
             ("/assets/icon-192.png","assets/icon-192.png","image/png"),("/assets/icon-512.png","assets/icon-512.png","image/png"),("/assets/icon-maskable-512.png","assets/icon-maskable-512.png","image/png"),("/assets/apple-touch-icon.png","assets/apple-touch-icon.png","image/png"),
             ("/assets/app_logo.png","assets/app_logo.png","image/png"),
+            ("/idioma.js","idioma.js","text/javascript; charset=utf-8"),("/assets/consola.png","assets/consola.png","image/png"),
+            ("/assets/BebasNeue-Regular.ttf","assets/BebasNeue-Regular.ttf","font/ttf"),("/assets/InstrumentSans-Medium.ttf","assets/InstrumentSans-Medium.ttf","font/ttf"),
+            ("/assets/upheavtt.ttf","assets/upheavtt.ttf","font/ttf"),("/assets/FUENTES.txt","assets/FUENTES.txt","text/plain; charset=utf-8"),
             ("/assets/Baloo2-ExtraBold.ttf","assets/Baloo2-ExtraBold.ttf","font/ttf"),
             ("/assets/Baloo2-OFL.txt","assets/Baloo2-OFL.txt","text/plain")}) {
             app.MapGet(asset.Item1,async context=> {
                 context.Response.ContentType=asset.Item3;
-                context.Response.Headers.ContentSecurityPolicy="default-src 'self'; img-src 'self' blob:; media-src 'self' blob:; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'";
+                context.Response.Headers.ContentSecurityPolicy="default-src 'self'; img-src 'self' blob:; media-src 'self' blob:; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self' https://api.github.com; frame-ancestors 'none'; object-src 'none'; base-uri 'none'";
                 context.Response.Headers.XContentTypeOptions="nosniff";
                 context.Response.Headers["Referrer-Policy"]="no-referrer";
                 using var resource=typeof(BridgeSignalingServer).Assembly.GetManifestResourceStream("Rendezvous.Web."+asset.Item2.Replace('/','.'))

@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using System.Text;
+using static NxRemotePlay.Client.Core.Idioma;
 
 namespace NxRemotePlay.Client.GUI;
 
@@ -62,11 +63,9 @@ internal sealed partial class DesktopView
     bool kbBackRequest, editShown, padYWas, padStartWas;
     double lastPadSeen;
 
-    // The Android palette: boxes, keys and the keyboard panel.
-    static readonly uint FieldFill = Color(.071f, .110f, .220f, .96f), FieldBorder = Color(.400f, .478f, .671f, .45f),
-        KeyboardFill = Color(.055f, .082f, .188f, .98f), KeyFill = Color(.106f, .145f, .278f), KeyShifted = Color(.180f, .373f, .769f),
-        KeyAccent = Color(.078f, .431f, .961f), TextMuted = Color(.549f, .600f, .698f), TextSubtle = Color(.722f, .780f, .922f),
-        JoinPanelFill = Color(.098f, .122f, .231f, .94f), FocusRing = Color(.42f, .76f, 1f);
+    // The boxes, keys and keyboard panel in this app's colours.
+    static readonly uint FieldFill = Hex(0x050407, .75f), FieldBorder = Hex(0x6CC4FF, .55f),
+        KeyboardFill = Hex(0x100E15, .99f), KeyFill = Hex(0x26222E), KeyShifted = Hex(0x2F6FB0), KeyAccent = Lima, TextMuted = Gris, FocusRing = Lima;
 
     void OpenKeyboard(FieldSpec spec, Action<bool>? closed = null, bool selectAll = false)
     {
@@ -93,7 +92,8 @@ internal sealed partial class DesktopView
         var queue = ImGui.GetIO().InputQueueCharacters;
         var typed = new StringBuilder();
         for (int i = 0; i < queue.Size; i++) typed.Append((char)queue[i]);
-        if (ImGui.IsKeyDown(ImGuiKey.ModCtrl) && ImGui.IsKeyPressed(ImGuiKey.V, false)) typed.Append(ImGui.GetClipboardText() ?? "");
+        bool command = ImGui.IsKeyDown(ImGuiKey.ModCtrl) || OperatingSystem.IsMacOS() && ImGui.IsKeyDown(ImGuiKey.ModSuper);   // Cmd+V on a Mac
+        if (command && ImGui.IsKeyPressed(ImGuiKey.V, false)) typed.Append(ImGui.GetClipboardText() ?? "");
         bool backspace = ImGui.IsKeyPressed(ImGuiKey.Backspace);
         if (typed.Length > 0 || backspace) physicalReadFrame = drawFrame;
         return (typed.ToString(), backspace);
@@ -104,19 +104,20 @@ internal sealed partial class DesktopView
     // up moves on to the next one.
     void ApplyEdit(FieldSpec spec, string typed, bool backspace, ref bool selectAll)
     {
+        // Both codes pasted together ("K7P2M 9XQ4T"): the first five characters are the ID, the next five the password.
+        if (!backspace && spec.Kind == KbKind.Code && TextEntry.Typed(typed, "", KbKind.Code, 11) is { Length: 10 } both)
+        {
+            id = both[..5]; password = both[5..];
+            selectAll = false;
+            JoinSpec(true).Next!();
+            return;
+        }
         string before = spec.Get(), value = before;
         if (selectAll && (backspace || TextEntry.Typed(typed, "", spec.Kind, spec.Max).Length > 0)) { value = ""; selectAll = false; }
         else if (backspace && value.Length > 0) value = value[..^1];
         if (!backspace) value = TextEntry.Typed(typed, value, spec.Kind, spec.Max);
         if (value != before) spec.Set(value);
         if (!backspace && value != before && value.Length == spec.Max) spec.Next?.Invoke();
-    }
-
-    // The end of the text that fits the width: a long value shows the part being typed.
-    string TailThatFits(string text, float size, bool bold, float width)
-    {
-        while (text.Length > 1 && Measure(text, size, bold).X > width) text = text[1..];
-        return text;
     }
 
     // Whether a controller or a keyboard and mouse is being used right now (it decides if a text box opens the on-screen keyboard).
@@ -142,17 +143,18 @@ internal sealed partial class DesktopView
             padMode = false;
     }
 
-    // One text box (design coordinates, 60 high). A controller's A opens the keyboard; a click lets the keyboard type into it.
-    void InputField(FieldSpec spec, float x, float y, float width, bool centered = true, string placeholder = "", bool focusFirst = false)
+    // What every text box does with the mouse, the keyboard and a controller. A controller's A opens the on-screen keyboard; a click
+    // lets the keyboard type into the box. active: it is taking typing now; ring: it is the chosen control.
+    void FieldInput(FieldSpec spec, float x, float y, float width, float height, bool focusFirst, out bool active, out bool ring, out bool hovered)
     {
-        const float height = 60, padding = 16;
         ImGui.SetCursorScreenPos(At(x, y));
         TakeFocusIfPending(focusFirst);
         bool pressed = ImGui.InvisibleButton("##" + spec.Id, new Vector2(width, height) * scale);
         pressed |= PadPressed(ImGui.IsItemFocused());
         if (focusFirst) ImGui.SetItemDefaultFocus();
-        bool focused = ImGui.IsItemFocused(), hovered = ImGui.IsItemHovered();
-        bool keyboardUp = kbShown, active = activeField == spec.Id && !keyboardUp;
+        bool focused = ImGui.IsItemFocused(), keyboardUp = kbShown;
+        hovered = ImGui.IsItemHovered();
+        active = activeField == spec.Id && !keyboardUp;
         if (pressed)
         {
             joinHighlight = false;
@@ -171,34 +173,66 @@ internal sealed partial class DesktopView
         }
         if (active && (ImGui.IsKeyPressed(ImGuiKey.Escape, false) || ImGui.IsMouseClicked(ImGuiMouseButton.Left) && !hovered)) { activeField = ""; active = false; }
         if (active && !pressed && (ImGui.IsKeyPressed(ImGuiKey.Enter, false) || ImGui.IsKeyPressed(ImGuiKey.KeypadEnter, false)) && spec.Get().Length == spec.Max) spec.Next?.Invoke();
-
-        string value = spec.Get();
-        bool ring = active || focused && FocusRingOn && activeField.Length == 0 && !joinHighlight;
-        draw.AddRectFilled(At(x, y), At(x + width, y + height), Highlighted(hovered, ring) || active ? Color(.095f, .140f, .260f, .98f) : FieldFill, 12 * scale);
-        draw.AddRect(At(x, y), At(x + width, y + height), FieldBorder, 12 * scale, ImDrawFlags.RoundCornersAll, 1 * scale);
-        if (ring) draw.AddRect(At(x - 2, y - 2), At(x + width + 2, y + height + 2), FocusRing, 14 * scale, ImDrawFlags.RoundCornersAll, 2.4f * scale);
-        bool empty = value.Length == 0;
-        string shown = empty ? placeholder : spec.Masked() ? new string('•', value.Length) : value;
-        shown = TailThatFits(shown, 30, true, width - 2 * padding);
-        var measured = Measure(shown, 30, true);
-        float textX = centered ? x + (width - measured.X) / 2 : x + padding, textY = y + (height - measured.Y) / 2;
-        if (active && activeSelectAll && !empty) draw.AddRectFilled(At(textX - 6, textY), At(textX + measured.X + 6, textY + measured.Y), Color(.12f, .50f, .95f, .55f), 6 * scale);
-        Text(shown, textX, textY, 30, true, empty ? TextMuted : White);
-        if (active && !activeSelectAll && ((int)(ImGui.GetTime() * 2) & 1) == 0)
-        {
-            float caret = textX + (empty ? 0 : measured.X) + 3;
-            draw.AddRectFilled(At(caret, y + 12), At(caret + 2.5f, y + height - 12), White);
-        }
+        active &= activeField == spec.Id;   // a full box may just have passed on to the next one
+        ring = active || focused && FocusRingOn && activeField.Length == 0 && !joinHighlight;
     }
 
-    void Field(string label, FieldSpec spec, float x, float y, float width, bool focusFirst = false)
+    // One text box (design coordinates, 60 high).
+    void InputField(FieldSpec spec, float x, float y, float width, bool centered = true, string placeholder = "", bool focusFirst = false)
     {
-        CenterText(label.ToUpperInvariant(), x, y, width, 28, true, TextMuted);
-        InputField(spec, x, y + Measure("Ag", 28, true).Y + 8, width, focusFirst: focusFirst);
+        const float height = 60, padding = 18, size = 23;
+        FieldInput(spec, x, y, width, height, focusFirst, out bool active, out bool ring, out bool hovered);
+        string value = spec.Get();
+        Caja(x, y, width, height, 14, Highlighted(hovered, ring) || active ? Hex(0x15121A) : FieldFill, FieldBorder, 1.5f);
+        if (ring) Foco(x, y, width, height, 14);
+        bool empty = value.Length == 0;
+        string shown = empty ? placeholder : spec.Masked() ? new string('•', value.Length) : value;
+        while (shown.Length > 1 && Ancho(shown, size) > width - 2 * padding) shown = shown[1..];   // a long value shows the part being typed
+        float wide = Ancho(shown, size), textX = centered ? x + (width - wide) / 2 : x + padding, middle = y + height / 2;
+        if (active && activeSelectAll && !empty) Caja(textX - 6, middle - 17, wide + 12, 34, 6, Hex(0xD0FF00, .28f));
+        Letrero(shown, textX, middle, size, empty ? Gris : Blanco);
+        if (active && !activeSelectAll && ((int)(ImGui.GetTime() * 2) & 1) == 0) Caja(textX + (empty ? 0 : wide) + 2, middle - 16, 2, 32, 1, Lima);
+    }
+
+    // A code of five characters, one tile each (284 x 68).
+    void CodeField(FieldSpec spec, float x, float y, bool focusFirst)
+    {
+        FieldInput(spec, x, y, 284, 68, focusFirst, out bool active, out bool ring, out _);
+        string value = spec.Get();
+        for (int i = 0; i < 5; i++)
+        {
+            bool filled = i < value.Length, caret = active && i == value.Length;
+            Tecla(x + i * 58, y, filled ? spec.Masked() ? "•" : value[i].ToString() : "", filled || caret, chosen: filled && active && activeSelectAll);
+            if (!caret) continue;
+            Caja(x + i * 58 + 14, y + 24, 24, 20, 0, Hex(0x0A0D14));
+            if (((int)(ImGui.GetTime() * 2) & 1) == 0) Caja(x + i * 58 + 25, y + 14, 2, 40, 1, Lima);
+        }
+        if (ring) Foco(x - 8, y - 8, 300, 84, 16);
     }
 
     // ---- settings edit card: a title, the text box, Save and Cancel. The keyboard comes up with it; Done saves, B closes both. ----
-    string editPlaceholder = "";
+    // What a settings text box asks for.
+    enum Campo { Nickname, Server, FavoriteName, Certificate, Decoder, Sharpness, Denoise, Volume, MediaPort, WebPort, AudioBatching }
+    static (string Title, KbKind Kind, int Max, string Placeholder) AboutField(Campo field) => field switch
+    {
+        Campo.Nickname => (L("Tu nombre", "Your name"), KbKind.Text, Sources.ViewerName.MaxChars, L("Vacío: el nombre de esta computadora", "Empty: this computer's name")),
+        Campo.Server => (L("Tu servidor", "Your server"), KbKind.Address, 64, L("Dirección o nombre, con :puerto si hace falta", "Address or name, with :port if needed")),
+        Campo.FavoriteName => (L("Nombre de la consola", "Console name"), KbKind.Text, 24, L("Por ejemplo: Switch de la sala", "For example: Living room Switch")),
+        Campo.Certificate => (L("Certificado propio", "Your certificate"), KbKind.Path, 260, L("Ruta completa del archivo .pfx", "Full path of the .pfx file")),
+        Campo.Decoder => (L("Decodificador de video", "Video decoder"), KbKind.Address, 64, "Auto"),
+        Campo.Sharpness => (L("Nitidez", "Sharpness"), KbKind.Number, 3, "0 – 100"),
+        Campo.Denoise => (L("Quitar ruido", "Noise reduction"), KbKind.Number, 3, "0 – 100"),
+        Campo.Volume => (L("Volumen al empezar", "Starting volume"), KbKind.Number, 3, "0 – 100"),
+        Campo.MediaPort => (L("Puerto del video", "Video port"), KbKind.Number, 5, "8444"),
+        Campo.WebPort => (L("Puerto de la página", "Page port"), KbKind.Number, 5, "8443"),
+        _ => (L("Paquetes de sonido", "Sound packets"), KbKind.Number, 1, "0 – 5"),
+    };
+    void AskFor(Campo field, string value, Action<string> apply)
+    {
+        (editLabel, editKind, editMax, editPlaceholder) = AboutField(field);
+        (editValue, applyEdit, openEditPopup, editError) = (value, apply, true, "");
+    }
+    string editPlaceholder = "", editError = "";
     KbKind editKind = KbKind.Address;
     int editMax = 64;
     bool editKeyboardPending, editSave, editClose;
@@ -214,10 +248,10 @@ internal sealed partial class DesktopView
         if (!open) { editShown = false; Osk(); return; }
         editShown = true;
         var saved = draw; draw = ImGui.GetWindowDrawList();
-        draw.AddRectFilled(Vector2.Zero, size, Color(0, 0, 0, .45f));   // the dialog's own scrim: the keyboard above it dims nothing
-        draw.AddRectFilled(At(240, 60), At(1040, 350), Color(.06f, .09f, .17f, .985f), 30 * scale);
-        draw.AddRect(At(240, 60), At(1040, 350), Color(.30f, .45f, .72f, .7f), 30 * scale, ImDrawFlags.RoundCornersAll, 2 * scale);
-        Text(editLabel, 282, 88, 30, true);
+        EnLienzo();
+        draw.AddRectFilled(Vector2.Zero, size, Hex(0x05040A, .72f));   // the dialog's own scrim: the keyboard above it dims nothing
+        Caja(240, 70, 800, 300, 24, Hex(0x100E15)); Ficha(240, 70, 800, 300, strength: .55f);
+        Letrero(editLabel.ToUpperInvariant(), 282, 122, 46, Blanco, 0, Letra.Titulo, 1);
         var spec = new FieldSpec { Id = "edit", Title = editLabel, Get = () => editValue, Set = value => editValue = value, Kind = editKind, Max = editMax };
         if (editKeyboardPending)
         {
@@ -226,26 +260,26 @@ internal sealed partial class DesktopView
             if (padMode) OpenKeyboard(spec, accepted => { if (accepted) editSave = true; else editClose = true; });
             else (activeField, activeSelectAll) = (spec.Id, editValue.Length > 0);
         }
-        InputField(spec, 282, 146, 716, centered: false, placeholder: editPlaceholder);
-        if (error.StartsWith("Invalid setting", StringComparison.Ordinal)) Text(error, 282, 220, 21, false, Color(1, .65f, .59f));
+        InputField(spec, 282, 164, 716, centered: false, placeholder: editPlaceholder);
+        if (editError.Length > 0) Linea(editError, 284, 246, 16, 712, Rojo);
         bool keyboardOpen = kbShown;
         bool typing = activeField == spec.Id && !keyboardOpen;
-        if (Button("Save", 282, 262, 220, 62, 30, true, primary: padMode) || editSave || typing && (ImGui.IsKeyPressed(ImGuiKey.Enter, false) || ImGui.IsKeyPressed(ImGuiKey.KeypadEnter, false)))
+        if (Boton("Save", L("Guardar", "Save"), 282, 280, 240, first: padMode) || editSave || typing && (ImGui.IsKeyPressed(ImGuiKey.Enter, false) || ImGui.IsKeyPressed(ImGuiKey.KeypadEnter, false)))
         {
             editSave = false;
-            try { applyEdit?.Invoke(editValue); SaveSettings(); error = ""; editClose = true; }
-            catch (Exception ex) { error = "Invalid setting: " + ex.Message; }
+            try { applyEdit?.Invoke(editValue); SaveSettings(); editError = ""; editClose = true; }
+            catch (Exception ex) { editError = ex.Message; }
         }
-        if (Button("Cancel", 522, 262, 200, 62, 30)) editClose = true;
+        if (Boton("Cancel", L("Cancelar", "Cancel"), 542, 280, 200, tone: Tono.Borde)) editClose = true;
         if (!keyboardOpen && !typing && ImGui.IsKeyPressed(ImGuiKey.Escape)) editClose = true;
         Osk();
-        if (editClose) { editClose = false; error = ""; ImGui.CloseCurrentPopup(); }
+        if (editClose) { editClose = false; editError = ""; ImGui.CloseCurrentPopup(); }
         draw = saved;
         ImGui.EndPopup();
     }
 
     // ---- the keyboard ----
-    const float KeyHeight = 48, KeyLabelSize = 44, KeyGap = 6, KeyboardSideGap = 12, HalfGap = 14, MiddleWeight = .62f;
+    const float KeyHeight = 48, KeyGap = 6, KeyboardSideGap = 12, HalfGap = 14, MiddleWeight = .62f;
 
     bool Shiftable => kbSpec.Kind is KbKind.Address or KbKind.Text or KbKind.Path;
 
@@ -293,15 +327,17 @@ internal sealed partial class DesktopView
         draw.AddRectFilled(rect.Item1, rect.Item2, fill, 10 * scale);
         if (hot) draw.AddRectFilled(rect.Item1, rect.Item2, Color(1, 1, 1, .10f), 10 * scale);
         if (focused) draw.AddRect(rect.Item1 - new Vector2(2 * scale), rect.Item2 + new Vector2(2 * scale), FocusRing, 12 * scale, ImDrawFlags.RoundCornersAll, 2.4f * scale);
-        KeyLabel(label, x, y, width);
+        KeyLabel(label, x, y, width, accent ? Hondo : Blanco);
         return pressed;
     }
 
     // A key's label: twice the Android size for a letter or digit; a word (Shift, Delete, Space, Done) shrinks until it fits the key.
-    void KeyLabel(string label, float x, float y, float width)
+    void KeyLabel(string label, float x, float y, float width, uint? color = null)
     {
-        float size = FitSize(label, KeyLabelSize, width - 14);
-        CenterText(label, x, y + (KeyHeight - Measure(label, size, true).Y) / 2, width, size, true);
+        label = label switch { "Space" => L("Espacio", "Space"), "Shift" => L("Mayús", "Shift"), "Delete" => L("Borrar", "Delete"), "Done" => L("Listo", "Done"), _ => label };
+        float size = label.Length == 1 ? 27 : 18, wide = Ancho(label, size);
+        if (wide > width - 12) size *= (width - 12) / wide;
+        Letrero(label, x + width / 2, y + KeyHeight / 2, size, color, 1);
     }
 
     // A key that acts when pressed and keeps acting while it is held: once at once, then after a pause a steady repeat.
@@ -348,6 +384,7 @@ internal sealed partial class DesktopView
         }
         kbShown = true;
         var saved = draw; draw = ImGui.GetWindowDrawList();
+        EnLienzo();
 
         KeyboardRows(out var leftRows, out var rightRows);
         bool numeric = kbSpec.Kind == KbKind.Number;
@@ -406,14 +443,14 @@ internal sealed partial class DesktopView
         var lines = EchoLines(echo, 38, middleWidth - 24, 2);
         float lineHeight = Measure("Ag", 38, true).Y, textTop = top + 14 + (echoHeight - 14 - lines.Count * lineHeight) / 2;
         if (kbSelectAll && value.Length > 0)   // the whole text is selected: the first character typed replaces it
-            draw.AddRectFilled(At(middleX + 8, textTop), At(middleX + middleWidth - 8, textTop + lines.Count * lineHeight), Color(.12f, .50f, .95f, .55f), 6 * scale);
+            draw.AddRectFilled(At(middleX + 8, textTop), At(middleX + middleWidth - 8, textTop + lines.Count * lineHeight), Hex(0xD0FF00, .28f), 6 * scale);
         for (int i = 0; i < lines.Count; i++) CenterText(lines[i], middleX, textTop + i * lineHeight, middleWidth, 38, true);
         if (hintRows > 0)
         {
             float hintY = top + echoHeight + 8;
-            PadHint(PadButton.South, "type", middleX + 12, hintY); PadHint(PadButton.West, "delete", middleX + middleWidth / 2 + 4, hintY);
-            if (Shiftable) PadHint(PadButton.North, "shift", middleX + 12, hintY + 34);
-            PadHint(PadButton.East, "close", middleX + middleWidth / 2 + 4, hintY + 34);
+            PadHint(PadButton.South, L("escribir", "type"), middleX + 12, hintY); PadHint(PadButton.West, L("borrar", "delete"), middleX + middleWidth / 2 + 4, hintY);
+            if (Shiftable) PadHint(PadButton.North, L("mayús.", "shift"), middleX + 12, hintY + 34);
+            PadHint(PadButton.East, L("cerrar", "close"), middleX + middleWidth / 2 + 4, hintY + 34);
         }
 
         // keyboard and controller shortcuts, and a click above the keyboard closes it

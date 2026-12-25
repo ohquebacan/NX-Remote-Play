@@ -310,11 +310,11 @@ void DrawBrand()
     // and the subtitle ("Connect. Play. Control.") dropped entirely -
     //  design request, matching the same change made to the
     // Android client and the desktop client (DesktopClientScene.cpp).
-    const ImVec2 logoSize(39.6f, 44);
+    const ImVec2 logoSize(56, 44);
     const ImVec2 logoPos = origin + ImVec2(54, 40);
     draw->AddImage(appLogo, logoPos, logoPos + logoSize);
     const ImVec2 labelSize = TextSize("NX Remote Play", 48, true);
-    Text(draw, origin + ImVec2(116, 40 + logoSize.y / 2 - labelSize.y / 2), 48, Color(1, 1, 1), "NX Remote Play", true);
+    Text(draw, origin + ImVec2(122, 40 + logoSize.y / 2 - labelSize.y / 2), 48, Color(1, 1, 1), "NX Remote Play", true);
 }
 
 bool BackButton()

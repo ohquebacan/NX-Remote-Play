@@ -97,6 +97,7 @@ namespace NxRemotePlay.Client
                 Console.WriteLine($"Build ID: {BuildID}\n");
 
                 LoadSettings();
+                Idioma.Aplicar(Options.Language);
                 LoadEnglishStrings();
 
                 SdlCtx = new();

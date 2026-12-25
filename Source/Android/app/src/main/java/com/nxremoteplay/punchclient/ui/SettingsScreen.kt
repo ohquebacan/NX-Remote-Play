@@ -249,7 +249,7 @@ internal fun SettingsScreen(serverOnline: Boolean?, onBack: () -> Unit) {
                     Image(
                         painterResource(R.drawable.app_logo),
                         null,
-                        Modifier.size(width = 40f.cv, height = 44f.cv))
+                        Modifier.size(width = 56f.cv, height = 44f.cv))
                     Spacer(Modifier.width(14f.cv))
                     Text(
                         "NX Remote Play",

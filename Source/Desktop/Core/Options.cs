@@ -34,10 +34,13 @@ namespace NxRemotePlay.Client.Core
         public string Name = "";
         public string Id = "";
         public string Password = "";
+        public long LastUsed;   // when it was last joined (Unix seconds, 0 = never)
     }
 
     public class Options
     {
+        // The interface language: "es", "en" or empty for the computer's own.
+        public string Language = "";
         public bool UncapStreaming;
         public bool UncapGUI;
         // Desktop stream screen: mask the session ID, addresses and links on screen while true.

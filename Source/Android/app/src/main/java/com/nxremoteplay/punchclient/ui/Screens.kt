@@ -294,7 +294,7 @@ private fun TopBar(modifier: Modifier = Modifier, showBack: Boolean, onBack: () 
             Image(
                 painter = painterResource(R.drawable.app_logo),
                 contentDescription = null,
-                modifier = Modifier.size(width = 39.6f.cv, height = 44f.cv),
+                modifier = Modifier.size(width = 56f.cv, height = 44f.cv),
             )
             Spacer(Modifier.width(10f.cv))
             Text(

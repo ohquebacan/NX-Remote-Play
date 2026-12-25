@@ -28,6 +28,9 @@ public class ClientApp : IApplicationInstance
     public ImFontPtr FontText { get; private set; }
     public ImFontPtr DesktopFont { get; private set; }
     public ImFontPtr DesktopBold { get; private set; }
+    internal ImFontPtr[] TextFonts { get; private set; } = Array.Empty<ImFontPtr>();
+    internal ImFontPtr[] TitleFonts { get; private set; } = Array.Empty<ImFontPtr>();
+    internal ImFontPtr[] PixelFonts { get; private set; } = Array.Empty<ImFontPtr>();
     // Controller navigation of the interface (follows whichever controller is in use)
     internal PadNavigator? Pads { get; private set; }
 
@@ -212,11 +215,16 @@ public class ClientApp : IApplicationInstance
         var assets = System.IO.Path.Combine(AppContext.BaseDirectory, "runtimes", "Desktop");
         var builder = ImFontGlyphRangesBuilderPtr.Create();
         builder.AddRanges(ImGui.GetIO().Fonts.GetGlyphRangesDefault());
-        foreach (char c in "–—‘’“”•…‹›") builder.AddChar(c);
+        foreach (char c in "–—‘’“”•…‹›«»·×¿¡") builder.AddChar(c);
         builder.BuildRanges(out desktopRanges);
         builder.Destroy();
-        DesktopFont = ImGui.GetIO().Fonts.AddFontFromFileTTF(System.IO.Path.Combine(assets, "Baloo2-SemiBold.ttf"), 64, default, desktopRanges.Data);
-        DesktopBold = ImGui.GetIO().Fonts.AddFontFromFileTTF(System.IO.Path.Combine(assets, "Baloo2-ExtraBold.ttf"), 96, default, desktopRanges.Data);
+        // Every typeface at a few sizes: text is drawn with the one nearest to its size on screen, so it stays sharp when it is small.
+        ImFontPtr[] Baked(string file, params int[] sizes) => Array.ConvertAll(sizes, size =>
+            ImGui.GetIO().Fonts.AddFontFromFileTTF(System.IO.Path.Combine(assets, file), size, default, desktopRanges.Data));
+        TextFonts = Baked("InstrumentSans-Medium.ttf", 20, 28, 40, 60);
+        TitleFonts = Baked("BebasNeue-Regular.ttf", 36, 72, 144);
+        PixelFonts = Baked("upheavtt.ttf", 28, 40, 76);
+        DesktopFont = DesktopBold = TextFonts[2];
         var fontData = Resources.ReadResource(Resources.MainFont);
 
         unsafe

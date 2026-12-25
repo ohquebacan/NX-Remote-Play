@@ -11,8 +11,8 @@ namespace NxRemotePlay.Client.Core;
 // web page; see COMPATIBILITY.md "Update check".
 internal static class UpdateCheck
 {
-    // The Mac app is published in the OH! QUE BACAN fork, not in the original project.
-    static readonly string Repository = OperatingSystem.IsMacOS() ? "ohquebacan/NX-Remote-Play" : "ElectroTamp/NX-Remote-Play";
+    // The Mac and Windows apps with this interface are published in the OH! QUE BACAN fork, not in the original project.
+    const string Repository = "ohquebacan/NX-Remote-Play";
     public static readonly string ReleasesPage = $"https://github.com/{Repository}/releases";
     public static readonly string ReleasesPageLabel = $"github.com/{Repository}/releases";
     static readonly string ReleasesApi = $"https://api.github.com/repos/{Repository}/releases?per_page=10";
@@ -24,7 +24,10 @@ internal static class UpdateCheck
     public static volatile State Current = State.NotChecked;
     public static string Latest = "";
 
+    // Number of this OH! QUE BACAN edition: the N of the "+oqb.N" at the end of its release tag. Raise it with every release.
+    const int Edition = 2;
     public static string Version { get; } = RunningVersion();
+    public static string FullVersion => $"{Version}+oqb.{Edition}";
     // Ends every rendezvous-server command so the server can refuse versions it no longer accepts.
     public static string RendezvousTag { get; } = " V=" + Version;
 
@@ -71,9 +74,9 @@ internal static class UpdateCheck
                 if (release.TryGetProperty("draft", out var draft) && draft.ValueKind == JsonValueKind.True) continue;
                 if (!release.TryGetProperty("tag_name", out var tag) || tag.GetString() is not { } name) continue;
                 if (Compare(name, "0.0.0") is null) continue;
-                if (newest.Length == 0 || Compare(name, newest) > 0) newest = name;
+                if (newest.Length == 0 || IsNewer(name, newest)) newest = name;
             }
-            if (newest.Length > 0 && Compare(newest, Version) > 0) { Latest = newest.TrimStart('v', 'V'); Current = State.Available; }
+            if (newest.Length > 0 && IsNewer(newest, FullVersion)) { Latest = newest.TrimStart('v', 'V'); Current = State.Available; }
             else Current = State.UpToDate;
         }
         catch (Exception ex)
@@ -81,6 +84,19 @@ internal static class UpdateCheck
             Program.LogError("update check", ex);
             Current = State.Failed;
         }
+    }
+
+    // Version order first; with the same version, the higher edition of this fork is the newer one.
+    static bool IsNewer(string a, string b)
+    {
+        int? order = Compare(a, b);
+        return order > 0 || order == 0 && EditionOf(a) > EditionOf(b);
+    }
+
+    static int EditionOf(string tag)
+    {
+        int at = tag.LastIndexOf("+oqb.", StringComparison.Ordinal);
+        return at >= 0 && int.TryParse(tag[(at + 5)..], out int edition) ? edition : 0;
     }
 
     // Semantic version order (MAJOR.MINOR.PATCH, then a pre-release such as -beta.2 sorts before the release).

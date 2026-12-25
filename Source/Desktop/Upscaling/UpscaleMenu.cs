@@ -5,6 +5,7 @@ using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using static SDL2.SDL;
+using static NxRemotePlay.Client.Core.Idioma;
 
 namespace NxRemotePlay.Client.GUI
 {
@@ -23,7 +24,7 @@ namespace NxRemotePlay.Client.GUI
             var o = Program.Options;
             o.UpscaleMethod = UpscaleEngine.Cycle(o.UpscaleMethod, 1);
             SaveSettings();
-            Notify("Upscaling: " + UpscaleEngine.Label(o.UpscaleMethod), o.UpscaleMethod == UpscaleMethodId.Off ? "" : "Press U for the next one", AccentBlue, group: "upscale");
+            Notify(L("Mejorar la imagen: ", "Enhance the picture: ") + UpscaleName(o.UpscaleMethod), o.UpscaleMethod == UpscaleMethodId.Off ? "" : L("Toca U para la siguiente", "Press U for the next one"), AccentBlue, group: "upscale");
         }
 
         bool MouseIn(float x, float y, float w, float h)
@@ -43,14 +44,14 @@ namespace NxRemotePlay.Client.GUI
 
             float pad = 18 * u, headH = 46 * u, stepH = 42 * u, levelH = 40 * u;
             float w = Math.Min(W - 24 * u, 470 * u), inner = w - pad * 2;
-            string now = o.UpscaleMethod == UpscaleMethodId.Off && o.UpscaleFrames <= 1 ? "Now: plain stretch" :
-                "Now: " + (UpscaleEngine.ActiveMethod is { } running ? UpscaleLadder.Name(running) : UpscaleLadder.Name(o.UpscaleMethod)) +
-                (UpscaleEngine.Interpolating ? " with extra frames" : "") + (UpscaleEngine.ShownRate is { } rate ? $", {rate:F0} pictures a second" : "");
+            string now = o.UpscaleMethod == UpscaleMethodId.Off && o.UpscaleFrames <= 1 ? L("Ahora: sin mejoras", "Now: no enhancement") :
+                L("Ahora: ", "Now: ") + (UpscaleEngine.ActiveMethod is { } running ? UpscaleName(running) : UpscaleName(o.UpscaleMethod)) +
+                (UpscaleEngine.Interpolating ? L(" con cuadros extra", " with extra frames") : "") + (UpscaleEngine.ShownRate is { } rate ? $", {rate:F0} FPS" : "");
             var nowLines = Wrap(now, 15, true, inner);
-            string summary = o.UpscaleMethod is UpscaleMethodId.Off ? "The picture is stretched to the window with plain smoothing." :
-                o.UpscaleMethod is UpscaleMethodId.Auto ? "Picks a sharpening method your graphics card runs easily." : chosenFamily?.Plain ?? "";
+            string summary = o.UpscaleMethod is UpscaleMethodId.Off ? L("La imagen se estira a la ventana, sin más.", "The picture is simply stretched to the window.") :
+                o.UpscaleMethod is UpscaleMethodId.Auto ? L("Elige la que tu tarjeta gráfica mueve sin esfuerzo.", "Picks the one your graphics card runs easily.") : Tr(chosenFamily?.Plain);
             var summaryLines = Wrap(summary, 14, false, inner);
-            string restart = !openGl && (o.UpscaleMethod != UpscaleMethodId.Off || o.UpscaleFrames > 1) ? "Needs the OpenGL graphics mode: restart the app to turn it on." : "";
+            string restart = !openGl && (o.UpscaleMethod != UpscaleMethodId.Off || o.UpscaleFrames > 1) ? L("Reinicia la app para encenderla.", "Restart the app to turn it on.") : "";
             var restartLines = restart.Length > 0 ? Wrap(restart, 14, true, inner) : new System.Collections.Generic.List<string>();
             float textH = (nowLines.Count + summaryLines.Count + restartLines.Count) * LineHeight(15) + 16 * u;
             int rowCount = 2 + UpscaleLadder.Families.Length;
@@ -61,22 +62,21 @@ namespace NxRemotePlay.Client.GUI
             float rowH = Math.Clamp((available - fixedH) / rowCount, 26 * u, 40 * u);
             float h = fixedH + rowCount * rowH;
             float x = Math.Max(12 * u, upscaleMax.X - w), y = topH + 8 * u;
-            draw.AddRectFilled(new Vector2(x, y), new Vector2(x + w, y + h), Color(.05f, .075f, .15f), 16 * u);   // opaque: the picture behind must not show through
             Card(x, y, w, h);
-            Tx("Picture upscaling", x + pad, y + 10 * u, 20, true);
-            Tx("lightest at the top, strongest at the bottom", x + pad + Tw("Picture upscaling", 20, true) + 12 * u, y + 15 * u, 13, false, Dim);
+            Tx(L("Mejorar la imagen", "Enhance the picture"), x + pad, y + 10 * u, 20, true);
+            Tx(L("de la más ligera a la más fuerte", "from the lightest to the strongest"), x + pad + Tw(L("Mejorar la imagen", "Enhance the picture"), 20, true) + 12 * u, y + 15 * u, 13, false, Dim);
 
             float ry = y + headH;
             // one row per family; the chosen family's levels sit right under it
             void Row(string id, string name, string tag, string hint, bool chosen, string? unavailable, Action choose)
             {
-                string label = name + (unavailable is not null ? "  (not on this card)" : "");
+                string label = name + (unavailable is not null ? L("  (no en esta tarjeta)", "  (not on this card)") : "");
                 if (Ui("up_" + id, x + pad, ry + 2 * u, inner, rowH - 4 * u, label, chosen ? "gauge" : "", tag, active: chosen, fs: 17) && unavailable is null && !chosen) choose();
-                if (ImGui.IsItemHovered()) Hint(hint + (unavailable is not null ? " Not available here: " + unavailable + "." : ""));
+                if (ImGui.IsItemHovered()) Hint(hint + (unavailable is not null ? L(" No disponible aquí: ", " Not available here: ") + unavailable + "." : ""));
                 ry += rowH;
             }
-            Row("off", "Off", "", "No upscaling: the picture is stretched to the window with plain smoothing, as without this menu.", o.UpscaleMethod == UpscaleMethodId.Off, null, () => { o.UpscaleMethod = UpscaleMethodId.Off; SaveSettings(); });
-            Row("auto", "Auto", "", "Lets the app choose: the best sharpening method your graphics card runs easily (FSR 1 where it can run, then SGSR 1, then Lanczos).", o.UpscaleMethod == UpscaleMethodId.Auto, null, () => { o.UpscaleMethod = UpscaleMethodId.Auto; SaveSettings(); });
+            Row("off", L("Sin mejoras", "Off"), "", L("La imagen se estira a la ventana, sin más.", "The picture is simply stretched to the window."), o.UpscaleMethod == UpscaleMethodId.Off, null, () => { o.UpscaleMethod = UpscaleMethodId.Off; SaveSettings(); });
+            Row("auto", "Auto", "", L("Elige la que tu tarjeta gráfica mueve sin esfuerzo.", "Picks the one your graphics card runs easily."), o.UpscaleMethod == UpscaleMethodId.Auto, null, () => { o.UpscaleMethod = UpscaleMethodId.Auto; SaveSettings(); });
             foreach (var family in UpscaleLadder.Families)
             {
                 bool chosen = ReferenceEquals(family, chosenFamily);
@@ -84,35 +84,35 @@ namespace NxRemotePlay.Client.GUI
                 string? unavailable = runnable.Length == 0 ? UpscaleEngine.WhyUnavailable(family.Levels[0].Id) : null;
                 var auto = runnable.FirstOrDefault(l => l.Name == "Auto");
                 int numbered = family.Levels.Count(l => l.Name != "Auto");
-                string tag = family.Levels.Length > 1 ? (auto is not null || family.Levels.Any(l => l.Name == "Auto") ? "Auto + " : "") + numbered + " levels" : "";
-                string hint = family.Plain + " What runs: " + family.Technical;
+                string tag = family.Levels.Length > 1 ? (auto is not null || family.Levels.Any(l => l.Name == "Auto") ? "Auto + " : "") + numbered + L(" niveles", " levels") : "";
+                string hint = Tr(family.Plain);
                 // choosing a family starts at Auto where it has one, else its middle level (the lighter one of two), so the first pick is
                 // a fair sample
                 var start = auto ?? (runnable.Length > 0 ? runnable[(runnable.Length - 1) / 2] : family.Levels[0]);
-                Row(family.Name.Replace(' ', '_'), family.Name, tag, hint, chosen, unavailable, () => { o.UpscaleMethod = start.Id; SaveSettings(); });
+                Row(family.Name.Replace(' ', '_'), Tr(family.Name), tag, hint, chosen, unavailable, () => { o.UpscaleMethod = start.Id; SaveSettings(); });
                 if (chosen && showLevels)
                 {
                     // the levels, light to max, as one segmented bar
                     // a word (Auto, Light, Max) gets the room it needs; numbered levels share the rest
                     float span = inner - 8 * u, sy = ry + 2 * u;
                     bool digits = family.Levels.Any(l => char.IsDigit(l.Name[0]));
-                    float wordsW = digits ? family.Levels.Where(l => !char.IsDigit(l.Name[0])).Sum(l => Tw(l.Name, 15, true) + 50 * u) : 0;
+                    float wordsW = digits ? family.Levels.Where(l => !char.IsDigit(l.Name[0])).Sum(l => Tw(Tr(l.Name), 15, true) + 50 * u) : 0;
                     int digitCount = family.Levels.Count(l => char.IsDigit(l.Name[0]));
                     float digitW = digits ? (span - wordsW) / Math.Max(1, digitCount) : span / family.Levels.Length;
                     float sx = x + pad + 8 * u;
                     for (int i = 0; i < family.Levels.Length; i++)
                     {
                         var level = family.Levels[i];
-                        float segW = digits && !char.IsDigit(level.Name[0]) ? Tw(level.Name, 15, true) + 50 * u : digitW;
+                        float segW = digits && !char.IsDigit(level.Name[0]) ? Tw(Tr(level.Name), 15, true) + 50 * u : digitW;
                         string? why = UpscaleEngine.WhyUnavailable(level.Id);
                         bool on = o.UpscaleMethod == level.Id;
                         float cellX = sx; sx += segW;
-                        if (Ui("uplevel_" + level.Id, cellX, sy, segW - 4 * u, levelH - 6 * u, level.Name, "", "", active: on, fs: 15) && why is null && !on)
+                        if (Ui("uplevel_" + level.Id, cellX, sy, segW - 4 * u, levelH - 6 * u, Tr(level.Name), "", "", active: on, fs: 15) && why is null && !on)
                         {
                             o.UpscaleMethod = level.Id;
                             SaveSettings();
                         }
-                        if (ImGui.IsItemHovered()) Hint($"{family.Name}, {UpscaleLadder.LevelName(family, level)}: {level.Technical}." + (why is not null ? " Not available here: " + why + "." : ""));
+                        if (ImGui.IsItemHovered()) Hint(level.Technical + (why is not null ? L(". No disponible aquí: ", ". Not available here: ") + why : "") + ".");
                     }
                     ry += levelH;
                 }
@@ -137,16 +137,16 @@ namespace NxRemotePlay.Client.GUI
             }
 
             int outIndex = Math.Max(0, Array.IndexOf(UpscaleEngine.OutputHeights, o.UpscaleOutputHeight));
-            if (Setting("output", "Output resolution", UpscaleEngine.OutputLabel(UpscaleEngine.OutputHeights[outIndex]),
-                "The size the picture is made at before it is fitted to your window. Auto: the window's own size (the AI choices double the Switch's picture). 1080p, 1440p or 4K: always made at that size; a smaller size is lighter on the graphics card, a larger one can look finer on a big screen.", out int d)
+            if (Setting("output", L("Tamaño", "Size"), UpscaleEngine.OutputLabel(UpscaleEngine.OutputHeights[outIndex]),
+                L("A qué tamaño se dibuja la imagen antes de ajustarla a la ventana. Más chico es más ligero.", "The size the picture is drawn at before it is fitted to the window. Smaller is lighter."), out int d)
                 && outIndex + d >= 0 && outIndex + d < UpscaleEngine.OutputHeights.Length)
             {
                 o.UpscaleOutputHeight = UpscaleEngine.OutputHeights[outIndex + d];
                 SaveSettings();
             }
             bool doubled = o.UpscaleFrames > 1;
-            if (Setting("frames", "Extra frames", doubled ? "2x (smoother)" : "Off",
-                "Adds a made-up picture between every two from the Switch, so motion looks smoother: 30 fps games show at 60, 60 fps games at 120 (on a screen that fast). Everything is shown one frame later, so controls feel slightly slower. Works with every choice above, and on its own. What runs: RIFE 4.25 lite works out the motion on a small copy, then the full pictures are moved along it and blended.", out d)
+            if (Setting("frames", L("Cuadros extra", "Extra frames"), doubled ? L("El doble", "Double") : L("No", "Off"),
+                L("Inventa un cuadro entre cada dos: 30 FPS se ven como 60. Suma un poquito de retraso.", "Makes up a frame between every two: 30 FPS looks like 60. Adds a tiny delay."), out d)
                 && (d > 0) != doubled)
             {
                 o.UpscaleFrames = doubled ? 0 : 2;
@@ -159,8 +159,8 @@ namespace NxRemotePlay.Client.GUI
                 int index = Math.Max(0, Array.IndexOf(engines, o.UpscaleNeuralEngine));
                 string? missing = NeuralEngines.WhyNoTensorRt();
                 string value = NeuralEngines.Label(engines[index]) + (engines[index] == NeuralEngine.TensorRtRtx && missing is not null ? " (" + missing + ")" : "");
-                if (Setting("engine", "AI engine", value,
-                    "What runs the AI networks. Auto uses NVIDIA TensorRT when it is installed and the card is an RTX 30 series or newer, otherwise DirectML. DirectML works on any DirectX 12 card (AMD, Intel, NVIDIA). TensorRT is NVIDIA's own and can be faster on RTX cards; it is a separate download under NVIDIA's licence.", out d)
+                if (Setting("engine", L("Motor de IA", "AI engine"), value,
+                    L("Con qué corre la IA. Auto elige lo más rápido que tu tarjeta soporta.", "What runs the AI. Auto picks the fastest your card supports."), out d)
                     && index + d >= 0 && index + d < engines.Length)
                 {
                     o.UpscaleNeuralEngine = engines[index + d];
@@ -174,18 +174,18 @@ namespace NxRemotePlay.Client.GUI
                 string state = NeuralEngines.InstallStatus;
                 if (NeuralEngines.Installing || state == "installed")
                     TxC("NVIDIA TensorRT: " + state, x + pad, cy, 15, true, Soft);
-                else if (Ui("up_get_tensorrt", x + pad, cy - bh / 2, inner, bh, "Download NVIDIA TensorRT (" + NeuralEngines.DownloadSize + ", NVIDIA licence)" + (state.Length > 0 ? " - " + state : ""), "", "", fs: 15))
+                else if (Ui("up_get_tensorrt", x + pad, cy - bh / 2, inner, bh, L("Bajar NVIDIA TensorRT (", "Download NVIDIA TensorRT (") + NeuralEngines.DownloadSize + L(", licencia de NVIDIA)", ", NVIDIA licence)") + (state.Length > 0 ? " - " + state : ""), "", "", fs: 15))
                     NeuralEngines.StartInstall();
                 ry += stepH;
             }
-            if (Setting("sharpness", "Sharpness", o.UpscaleStrength.ToString(),
-                "How strong the final sharpening is, from 0 (softest) to 100. 75 is a good start; higher looks crisper but can draw outlines around bright text.", out d))
+            if (Setting("sharpness", L("Nitidez", "Sharpness"), o.UpscaleStrength.ToString(),
+                L("Cuánto marca los bordes, de 0 a 100. 75 va bien.", "How strongly it marks edges, 0 to 100. 75 is a good start."), out d))
             {
                 o.UpscaleStrength = Math.Clamp(o.UpscaleStrength + d * 5, 0, 100);
                 SaveSettings();
             }
-            if (Setting("denoise", "Noise reduction", o.UpscaleDenoise == 0 ? "Off" : o.UpscaleDenoise.ToString(),
-                "Calms the flicker and blocky shimmer that video compression leaves in still areas, by comparing each picture with the one before (moving parts are not smeared). 0 is off. Adds a little graphics-card work; the app switches it off by itself if the card cannot keep up.", out d))
+            if (Setting("denoise", L("Quitar ruido", "Noise reduction"), o.UpscaleDenoise == 0 ? L("No", "Off") : o.UpscaleDenoise.ToString(),
+                L("Calma los bloques y el parpadeo del video. 0 es apagado.", "Calms blocks and flicker in the video. 0 is off."), out d))
             {
                 o.UpscaleDenoise = Math.Clamp(o.UpscaleDenoise + d * 5, 0, 100);
                 SaveSettings();
@@ -195,7 +195,7 @@ namespace NxRemotePlay.Client.GUI
             ry += 10 * u;
             float nowTop = ry;
             ry += TxWrap(nowLines, x + pad, ry, 15, true, Soft);
-            if (MouseIn(x + pad, nowTop, inner, ry - nowTop)) Hint("What is running in detail: " + (o.UpscaleMethod == UpscaleMethodId.Off && o.UpscaleFrames <= 1 ? "plain stretch" : UpscaleEngine.Status));
+            if (MouseIn(x + pad, nowTop, inner, ry - nowTop)) Hint(L("En detalle: ", "In detail: ") + (o.UpscaleMethod == UpscaleMethodId.Off && o.UpscaleFrames <= 1 ? L("sin mejoras", "no enhancement") : UpscaleEngine.Status));
             ry += TxWrap(summaryLines, x + pad, ry, 14, false, Dim);
             if (restartLines.Count > 0) ry += TxWrap(restartLines, x + pad, ry, 14, true, Warn);
             upscaleCardH = ry - y + pad; upscaleRowsH = rowCount * rowH;

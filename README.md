@@ -1,17 +1,17 @@
 # NX Remote Play, versión de OH! QUÉ BACÁN
 
-Juega tu Nintendo Switch en otra pantalla. Esta es una copia modificada de [NX Remote Play](https://github.com/ElectroTamp/NX-Remote-Play), creado por **ElectroTamp**, con dos añadidos: funciona en el **firmware 23.6** y tiene **app para Mac**.
+Juega tu Nintendo Switch en otra pantalla. Esta es una copia modificada de [NX Remote Play](https://github.com/ElectroTamp/NX-Remote-Play), creado por **ElectroTamp**, que funciona en el **firmware 23.6**, tiene **app para Mac** y un diseño nuevo en español e inglés.
 
 ## Descargas
 
 | Equipo | Archivo | Qué es |
 |---|---|---|
 | Android y Android TV | [NX-Remote-Play.apk](https://github.com/ohquebacan/NX-Remote-Play/releases/latest/download/NX-Remote-Play.apk) | La app oficial, sin cambios |
-| PC con Windows 10 u 11 | [NX-Remote-Play-Windows.zip](https://github.com/ohquebacan/NX-Remote-Play/releases/latest/download/NX-Remote-Play-Windows.zip) | La app oficial, sin cambios |
-| Mac con chip Apple, desde macOS 13 | [NX-Remote-Play-Mac.dmg](https://github.com/ohquebacan/NX-Remote-Play/releases/latest/download/NX-Remote-Play-Mac.dmg) | La app de escritorio, adaptada aquí |
-| Switch con CFW | Desde OQB Updater, en Juego remoto, o el archivo Switch de [la última versión](https://github.com/ohquebacan/NX-Remote-Play/releases/latest) | El paquete oficial, con el módulo recompilado para 23.6 |
+| PC con Windows 10 u 11 | [NX-Remote-Play-Windows.zip](https://github.com/ohquebacan/NX-Remote-Play/releases/latest/download/NX-Remote-Play-Windows.zip) | La app de escritorio, con el diseño nuevo |
+| Mac con chip Apple, desde macOS 13 | [NX-Remote-Play-Mac.dmg](https://github.com/ohquebacan/NX-Remote-Play/releases/latest/download/NX-Remote-Play-Mac.dmg) | La misma app de escritorio, adaptada a Mac |
+| Switch con CFW | Desde OQB Updater, en Juego remoto, o el archivo Switch de [la última versión](https://github.com/ohquebacan/NX-Remote-Play/releases/latest) | El módulo recompilado para 23.6 y la app con el logo nuevo |
 
-**iPhone y iPad:** no se instala nada. Conecta la Switch por USB a una Mac o PC con NX Remote Play abierto, activa «Web Sharing» en Settings y escanea con el iPhone el código que aparece.
+**iPhone y iPad:** no se instala nada. Conecta la Switch por USB a una Mac o PC con NX Remote Play abierto, toca **Invitar** y escanea el QR con el iPhone. Se juega desde el navegador. Para verlo a pantalla completa, agrega la página a la pantalla de inicio.
 
 ### Abrir la app en Mac por primera vez
 
@@ -22,7 +22,7 @@ Juega tu Nintendo Switch en otra pantalla. Esta es una copia modificada de [NX R
 
 ## Estado
 
-Es una beta. En una Switch Lite con firmware 23.6 y Atmosphère 1.12.3, el módulo enciende sin errores y abre la sala. Todavía falta probar a fondo la transmisión en 23.6, la app de Mac conectada a la consola y el uso con iPhone desde una Mac. Los parches del sistema son los originales, hechos para 23.0.1 y 23.5.0.
+Es una beta. En una Switch Lite con firmware 23.6 y Atmosphère 1.12.3, el módulo enciende sin errores y abre la sala. Todavía falta probar a fondo la transmisión en 23.6, las apps nuevas de Mac y Windows conectadas a la consola y la página del navegador en iPhone y Android. Los parches del sistema son los originales, hechos para 23.0.1 y 23.5.0.
 
 Los cambios están en [CAMBIOS-OQB.md](CAMBIOS-OQB.md). La licencia es la misma del original, [GPL-2.0](LICENSE).
 

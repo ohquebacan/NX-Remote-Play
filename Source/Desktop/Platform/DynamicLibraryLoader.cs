@@ -38,10 +38,10 @@ namespace NxRemotePlay.Client.Platform
 
         static IEnumerable<string> FindNativeLibrary(string libraryName)
         {
-            // The Mac libraries are universal, and their version goes after a dot: avcodec-59 is libavcodec.59.dylib.
+            // The Mac libraries are universal, and their version goes after a dot: avcodec-59.dll is libavcodec.59.dylib.
             string libext = OperatingSystem.IsMacOS() ? ".dylib" : ".dll";
             if (OperatingSystem.IsMacOS())
-                libraryName = Regex.Replace(libraryName, @"^(lib)?(av\w+|sw\w+|postproc)-(\d+)$", "$1$2.$3");
+                libraryName = Regex.Replace(libraryName, @"^(lib)?(av\w+|sw\w+|postproc)-(\d+)(\.dll)?$", "$1$2.$3");
 
             if (!libraryName.EndsWith(libext))
                 libraryName += libext;

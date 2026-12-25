@@ -179,7 +179,10 @@ namespace NxRemotePlay.Client.GUI
             if (HasDecodedFrame && Video.TextureUpdates != recordedUpdate && Targets.FileOutput.Mp4ShownVideoTarget.Current is { } recording)
             {
                 recordedUpdate = Video.TextureUpdates;
-                recording.Capture(Program.SdlCtx.RendererHandle, DisplayRect);
+                // the read-back works in real pixels: twice the window's own on a Retina screen
+                var (rx, ry, rw, rh) = ScreenRect;
+                var dpi = Program.SdlCtx.DpiScale;
+                recording.Capture(Program.SdlCtx.RendererHandle, new SDL_Rect { x = (int)(rx * dpi.X), y = (int)(ry * dpi.Y), w = (int)(rw * dpi.X), h = (int)(rh * dpi.Y) });
             }
         }
 

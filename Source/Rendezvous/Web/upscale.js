@@ -3,7 +3,7 @@
 // plain bilinear filtering. With this on (menu: "Picture upscaling"), each decoded video frame is drawn on a WebGL canvas over the video:
 //   FSR   = AMD FidelityFX Super Resolution 1 (EASU edge-adaptive upscale, then RCAS sharpening; needs WebGL 2; fsr.js holds AMD's shader text)
 //   Cubic = a lighter Catmull-Rom filter with a little sharpening (WebGL 1; also used when FSR cannot start)
-// Nothing is added to the stream. Off by default; any problem (no WebGL, no per-frame callback, lost context) puts the plain video back.
+// Nothing is added to the stream. Off by default (menu: "Lighter sharpening" = Cubic); any problem (no WebGL, no per-frame callback, lost context) puts the plain video back.
 (function () {
   const el = (id) => document.getElementById(id);
   const prefs = {
@@ -21,8 +21,8 @@
       } catch {}
     },
   };
-  const names = ['Off', 'FSR', 'Cubic'];
-  let mode = Math.min(2, Math.max(0, parseInt(prefs.get('upscale', '0'), 10) || 0));
+  let mode = Math.min(2, Math.max(0, parseInt(prefs.get('upscale', '0'), 10) || 0)),
+    light = mode === 2 || prefs.get('upscaleLight', '0') === '1'; // the lighter filter instead of FSR
   let canvas = null,
     gl = null,
     kind = '',
@@ -263,7 +263,8 @@ void FsrRcasInputF(inout AF1 r,inout AF1 g,inout AF1 b){}
     resizeObserver = new ResizeObserver(layout);
     resizeObserver.observe(viewport);
   }
-  // the canvas covers exactly the part of the viewport the video itself occupies (object-fit: contain)
+  // the canvas covers exactly the part of the viewport the video itself occupies (object-fit: contain, or cover with
+  // "Fill the screen")
   function layout() {
     if (!canvas || !video.videoWidth) return;
     const bw = viewport.clientWidth,
@@ -271,7 +272,7 @@ void FsrRcasInputF(inout AF1 r,inout AF1 g,inout AF1 b){}
       ar = video.videoWidth / video.videoHeight;
     let w = bw,
       h = bw / ar;
-    if (h > bh) {
+    if (document.body.classList.contains('fill') ? h < bh : h > bh) {
       h = bh;
       w = bh * ar;
     }
@@ -416,33 +417,39 @@ void FsrRcasInputF(inout AF1 r,inout AF1 g,inout AF1 b){}
     render();
   }
   function render() {
-    const button = el('upscaleToggle');
-    if (!button) return;
-    button.setAttribute('aria-pressed', mode ? 'true' : 'false');
-    button.querySelector('em').textContent = !supported
-      ? 'Not supported here'
-      : failed
-        ? 'Unavailable'
-        : mode === 1 && kind === 'cubic'
-          ? 'FSR unavailable: Cubic'
-          : names[mode];
-    button.title = fsrNote
-      ? 'FSR could not start: ' + fsrNote
-      : 'Draws the picture with a better enlarging filter when it is shown larger than 1280x720: Off, FSR (AMD FidelityFX Super Resolution 1) or Cubic (lighter)';
+    const button = el('upscaleToggle'),
+      usable = supported && !failed;
+    button.disabled = !usable;
+    button.setAttribute('aria-checked', !!mode && usable);
+    el('lightToggle').hidden = !usable;
+    el('lightToggle').setAttribute('aria-checked', light);
+    if (!usable && !button.querySelector('small'))
+      button
+        .querySelector('span')
+        .append(Object.assign(document.createElement('small'), { textContent: T(supported ? 'Unavailable' : 'Not supported here') }));
+    if (fsrNote) button.title = 'FSR could not start: ' + fsrNote;
   }
-  const button = el('upscaleToggle');
-  if (button)
-    button.addEventListener('click', () => {
-      if (!supported || failed) return;
-      mode = (mode + 1) % 3;
-      prefs.set('upscale', mode);
-      apply();
-    });
+  function choose(next) {
+    if (!supported || failed) return;
+    mode = next;
+    prefs.set('upscale', mode);
+    apply();
+  }
+  el('upscaleToggle').addEventListener('click', () => choose(mode ? 0 : light ? 2 : 1));
+  el('lightToggle').addEventListener('click', () => {
+    light = !light;
+    prefs.set('upscaleLight', light ? 1 : 0);
+    choose(mode && (light ? 2 : 1));
+  });
   render();
   apply();
   video.addEventListener('loadedmetadata', layout);
   video.addEventListener('resize', layout);
   window.NxUpscale = {
+    layout,
+    get available() {
+      return supported && !failed;
+    },
     get mode() {
       return mode;
     },

@@ -96,7 +96,7 @@ const controllerInput = (() => {
     for (const pad of pads) {
       const option = document.createElement('option');
       option.value = String(pad.index);
-      option.textContent = pad.id;
+      option.textContent = padName(pad);
       select.append(option);
     }
     if (current) select.value = String(current.index);
@@ -173,17 +173,27 @@ const controllerInput = (() => {
       .join('');
     legend.hidden = false;
   }
+  // What the page says about the controller: its name and one line under it.
+  function say(title, note = '') {
+    for (const [id, text] of [['controller', title], ['controllerRow', title], ['controllerNote', note]])
+      if (element(id).textContent !== text) element(id).textContent = text;
+  }
+  // Browsers report "Pro Controller (STANDARD GAMEPAD Vendor: 057e Product: 2009)" or "057e-2009-Pro Controller".
+  function padName(pad) {
+    const name = pad.id
+      .replace(/\s*\([^)]*(?:STANDARD GAMEPAD|Vendor)[^)]*\)/i, '')
+      .replace(/^[0-9a-f]{1,4}-[0-9a-f]{1,4}-/i, '')
+      .trim();
+    return T(name || 'Controller');
+  }
   function poll() {
-    const indicator = element('controller');
     if (window.isSecureContext === false) {
-      indicator.textContent =
-        'Controller access requires a secure browser connection. Open the HTTPS browser link. On-screen controls are available.';
+      say(T('No controller'), T('Controller access requires a secure browser connection. Open the HTTPS browser link. On-screen controls are available.'));
       renderLegend(null);
       return null;
     }
     if (typeof navigator.getGamepads !== 'function') {
-      indicator.textContent =
-        'This browser does not expose controller input. On-screen controls are available.';
+      say(T('No controller'), T('This browser does not expose controller input. On-screen controls are available.'));
       renderLegend(null);
       return null;
     }
@@ -191,8 +201,7 @@ const controllerInput = (() => {
     try {
       pads = Array.from(navigator.getGamepads() || []).filter((pad) => pad?.connected);
     } catch {
-      indicator.textContent =
-        'Browser blocked controller access. On-screen controls are available.';
+      say(T('No controller'), T('Browser blocked controller access. On-screen controls are available.'));
       renderLegend(null);
       return null;
     }
@@ -209,7 +218,7 @@ const controllerInput = (() => {
       element('controller-mapping').hidden = true;
     }
     if (!current) {
-      indicator.textContent = 'Press a controller button to detect your gamepad.';
+      say(T('No controller'), T('Press a controller button to detect your gamepad.'));
       renderLegend(null);
       return null;
     }
@@ -220,21 +229,21 @@ const controllerInput = (() => {
         .map((button, index) => (buttonValue(button) > 0.5 ? index : null))
         .filter((index) => index !== null);
       element('controller-live').textContent =
-        'Pressed buttons: ' +
-        (buttons.join(', ') || 'none') +
-        ' • Axes: ' +
+        T('Pressed buttons: ') +
+        (buttons.join(', ') || T('none')) +
+        T(' • Axes: ') +
         current.axes.map((value, index) => index + ': ' + Number(value).toFixed(2)).join(', ');
     }
-    indicator.textContent =
-      'Controller: ' +
-      current.id +
-      (editing
-        ? ' • Mapping controls'
-        : layouts.get(current.id)
-          ? ' • Saved layout'
+    say(
+      padName(current),
+      T(
+        layouts.get(current.id)
+          ? 'Using your own buttons.'
           : current.mapping === 'standard'
-            ? ' • Standard layout'
-            : ' • Default layout; configure buttons if needed');
+            ? 'Ready to play. You can change its buttons any time.'
+            : 'If a button does not match, configure it.',
+      ),
+    );
     return editing ? null : current;
   }
   function buttonValue(button) {
@@ -266,18 +275,18 @@ const controllerInput = (() => {
     const add = (value, text) => {
       const option = document.createElement('option');
       option.value = value;
-      option.textContent = text;
+      option.textContent = T(text);
       select.append(option);
     };
     add('', 'Unassigned');
     if (!axisOnly)
       for (let index = 0; index < current.buttons.length; index++)
-        add('b:' + index, 'Button ' + index);
+        add('b:' + index, T('Button ') + index);
     for (let index = 0; index < current.axes.length; index++) {
-      if (axisOnly) add('a:' + index, 'Axis ' + index);
+      if (axisOnly) add('a:' + index, T('Axis ') + index);
       else {
-        add('p:' + index, 'Axis ' + index + ' positive');
-        add('n:' + index, 'Axis ' + index + ' negative');
+        add('p:' + index, T('Axis ') + index + ' +');
+        add('n:' + index, T('Axis ') + index + ' −');
       }
     }
   }
@@ -288,7 +297,7 @@ const controllerInput = (() => {
     const layout = layoutFor(current);
     const row = (labelText, id, axisOnly) => {
       const label = document.createElement('label');
-      label.textContent = labelText;
+      label.textContent = T(labelText);
       const select = document.createElement('select');
       select.id = id;
       options(select, axisOnly);
@@ -317,7 +326,7 @@ const controllerInput = (() => {
       invert.type = 'checkbox';
       invert.id = 'controller-invert-' + index;
       invert.checked = axis?.invert || false;
-      invertLabel.append(invert, document.createTextNode(' Reverse direction'));
+      invertLabel.append(invert, document.createTextNode(T(' Reverse direction')));
       label.append(invertLabel);
     });
     element('controller-save-status').textContent = '';
@@ -369,8 +378,8 @@ const controllerInput = (() => {
       editing = false;
       element('controller-mapping').hidden = true;
       element('controller-save-status').textContent = saved
-        ? 'Controller layout saved.'
-        : 'Layout applied for this visit; browser storage is unavailable.';
+        ? T('Controller layout saved.')
+        : T('Layout applied for this visit; browser storage is unavailable.');
       changed();
     });
     element('controller-reset').addEventListener('click', () => {

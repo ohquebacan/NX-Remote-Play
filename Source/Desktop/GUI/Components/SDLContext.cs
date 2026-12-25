@@ -78,10 +78,12 @@ namespace NxRemotePlay.Client.GUI.Components
             SDLThreadId = Thread.CurrentThread.ManagedThreadId;
         }
 
+        internal static string Title => Idioma.L("OQB Juego Remoto", "OQB Remote Play");
+        internal void RefreshTitle() => SDL_SetWindowTitle(WindowHandle, Title);
+
         public void CreateWindow(string? windowTitle)
         {
-            windowTitle = windowTitle is null ?
-                "NX Remote Play" : $"{windowTitle} - NX Remote Play";
+            windowTitle ??= Title;
 
             BugCheckThreadId();
             DestroyWindow();
@@ -104,6 +106,7 @@ namespace NxRemotePlay.Client.GUI.Components
                 renderer = SDL_CreateRenderer(WindowHandle, -1, flags);
             }
             RendererHandle = renderer.AssertNotNull(SDL_GetError);
+            SDL_SetWindowMinimumSize(WindowHandle, 800, 450);
 
             SDL_GetRendererInfo(RendererHandle, out var info);
             Console.WriteLine($"Initialized SDL with {Marshal.PtrToStringAnsi(info.name)} renderer");

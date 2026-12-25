@@ -59,8 +59,8 @@ async function exportLogs() {
 }
 // Update check: asks GitHub for the newest published release and compares its tag with this page's version.
 // The desktop app, the Android app and the Switch app make the same check (COMPATIBILITY.md "Update check").
-const NX_WEB_VERSION = '1.0.0-beta.2';
-const NX_RELEASES_API = 'https://api.github.com/repos/ElectroTamp/NX-Remote-Play/releases?per_page=10';
+const NX_WEB_VERSION = '1.0.0-beta.2+oqb.2'; // "+oqb.N": edition of the OH! QUE BACAN fork; raise it with every release
+const NX_RELEASES_API = 'https://api.github.com/repos/ohquebacan/NX-Remote-Play/releases?per_page=10';
 let updateRunning = false,
   updateAnnounced = false;
 function parseVersion(text) {
@@ -94,8 +94,14 @@ function compareVersions(a, b) {
   }
   return Math.sign(x.pre.length - y.pre.length);
 }
+// Version order first; with the same version, the higher edition of this fork is the newer one.
+function isNewer(a, b) {
+  const order = compareVersions(a, b),
+    edition = (tag) => Number((/\+oqb\.(\d+)$/.exec(tag) || [])[1] || 0);
+  return order > 0 || (order === 0 && edition(a) > edition(b));
+}
 function showUpdateState(text) {
-  for (const node of document.querySelectorAll('[data-update-status]')) node.textContent = text;
+  for (const node of document.querySelectorAll('[data-update-status]')) node.textContent = T(text);
 }
 async function checkForUpdates() {
   if (updateRunning) return;
@@ -107,15 +113,15 @@ async function checkForUpdates() {
     let newest = '';
     for (const release of await response.json()) {
       const tag = release && !release.draft ? String(release.tag_name || '') : '';
-      if (compareVersions(tag, '0.0.0') !== null && (!newest || compareVersions(tag, newest) > 0)) newest = tag;
+      if (compareVersions(tag, '0.0.0') !== null && (!newest || isNewer(tag, newest))) newest = tag;
     }
-    if (newest && compareVersions(newest, NX_WEB_VERSION) > 0) {
+    if (newest && isNewer(newest, NX_WEB_VERSION)) {
       const version = newest.replace(/^[vV]/, '');
       showUpdateState(`Update available: ${version}`);
       nxLog(`update check: ${version} is available`);
       if (!updateAnnounced && el('player').hidden) {
         updateAnnounced = true;
-        el('updateText').textContent = `Version ${version} is out. This page is ${NX_WEB_VERSION}.`;
+        el('updateText').textContent = T(`Version ${version} is out. This page is ${NX_WEB_VERSION}.`);
         el('updateDialog').hidden = false;
         el('updateOpen').focus();
       }
@@ -180,7 +186,7 @@ try {
 function applyStatsVisibility() {
   el('stats').hidden = statsMode < 2;
   document.body.classList.toggle('show-fps', statsMode >= 1);
-  el('statsToggle').lastElementChild.textContent = ['Off', 'FPS', 'Details'][statsMode];
+  el('statsToggle').querySelector('em').textContent = T(['Off', 'FPS', 'Details'][statsMode]);
   try {
     localStorage.setItem('nxStatsMode', String(statsMode));
   } catch {}
@@ -378,7 +384,7 @@ function renderPadToggle() {
   const b = el('padToggle');
   if (!b) return;
   b.setAttribute('aria-pressed', padEnabled ? 'true' : 'false');
-  b.querySelector('em').textContent = padEnabled ? 'On' : 'Off';
+  b.querySelector('em').textContent = T(padEnabled ? 'On' : 'Off');
 }
 el('padToggle')?.addEventListener('click', () => {
   padEnabled = !padEnabled;
@@ -388,6 +394,7 @@ el('padToggle')?.addEventListener('click', () => {
   releaseControls();
   sendControls(true);
   renderPadToggle();
+  applyUi();
 });
 renderPadToggle();
 function releaseControls() {
@@ -449,8 +456,19 @@ controllerInput.init(() => {
   releaseControls();
   sendControls(true);
 });
-window.addEventListener('gamepadconnected', () => sendControls());
-window.addEventListener('gamepaddisconnected', () => sendControls());
+// A connected gamepad takes the on-screen buttons away, so only the game is left; they come back when it goes.
+let gamepadOn = false;
+for (const name of ['gamepadconnected', 'gamepaddisconnected'])
+  window.addEventListener(name, () => {
+    try {
+      gamepadOn = Array.from(navigator.getGamepads?.() || []).some((pad) => pad?.connected);
+    } catch {
+      gamepadOn = false;
+    }
+    ui.padsAnyway = false;
+    sendControls();
+    applyUi();
+  });
 document.querySelectorAll('#controls [data-key],#controls [data-home]').forEach((button) => {
   button.addEventListener('pointerdown', (event) => {
     if (!grant) return;
@@ -511,7 +529,7 @@ document.querySelectorAll('#controls .stick').forEach((base) => {
 });
 function touchPoint(event) {
   const rect = el('viewport').getBoundingClientRect(),
-    width = Math.min(rect.width, (rect.height * 16) / 9),
+    width = (fillingScreen() ? Math.max : Math.min)(rect.width, (rect.height * 16) / 9),
     height = (width * 9) / 16;
   const x = event.clientX - rect.left - (rect.width - width) / 2,
     y = event.clientY - rect.top - (rect.height - height) / 2;
@@ -547,9 +565,10 @@ el('touch').addEventListener('click', () => {
   touchEnabled = !touchEnabled;
   el('viewport').classList.toggle('touch-enabled', touchEnabled);
   el('touch').setAttribute('aria-pressed', touchEnabled);
-  el('touch').querySelector('em').textContent = touchEnabled ? 'On' : 'Off';
+  el('touch').querySelector('em').textContent = T(touchEnabled ? 'On' : 'Off');
   screenTouch = null;
   sendControls();
+  refreshMenu();
 });
 window.addEventListener('blur', () => {
   releaseControls();
@@ -561,19 +580,93 @@ document.addEventListener('visibilitychange', () => {
     sendControls(true);
   }
 });
-function status(text) {
-  el('status').textContent = text;
-  nxLog('status: ' + text);
+// detail (event codes, what the network path offered) goes to the log only.
+let toastTimer = 0,
+  lastStatus = '';
+function status(text, detail = '') {
+  const usual = text.startsWith('Connected');
+  if (usual && text === lastStatus) return; // reported again with every picture
+  lastStatus = text;
+  el('status').textContent = T(text);
+  // In the stream the usual state is on the top bar; anything else shows for a moment at the bottom.
+  el('status').classList.toggle('show', !usual);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el('status').classList.remove('show'), 3500);
+  nxLog('status: ' + text + detail);
+  joinStatus(text);
 }
+// The join page shows a failure under the codes, and "Connecting…" on the button itself.
+const codeErrors = new Set([
+  'Enter the five-character ID and password.',
+  'No active bridge is available with that ID and password. Check the host and Switch connection.',
+]);
+function joinStatus(text) {
+  const busy = text === 'Connecting…',
+    failed = !busy && text !== 'Ready' && !el('join').hidden;
+  el('joinStatus').textContent = failed ? T(text) : '';
+  el('joinStatus').hidden = !failed;
+  el('joinForm').classList.toggle('bad-codes', failed && codeErrors.has(text));
+  el('connect').textContent = T(busy ? 'Connecting…' : 'Join');
+}
+// ---- the two five-character codes: one input each, drawn as five boxes ----
+const codeInputs = ['sessionId', 'password'].map(el);
+const cleanCode = (text) => String(text).toUpperCase().replace(/[^A-Z0-9]/g, '');
+function paintCodes() {
+  for (const field of codeInputs) {
+    const active = document.activeElement === field;
+    [...field.parentNode.querySelectorAll('.boxes i')].forEach((box, index) => {
+      const letter = field.value[index] || '';
+      box.textContent = letter && ui.streamer ? '•' : letter;
+      box.classList.toggle('full', !!letter);
+      box.classList.toggle('next', active && index === Math.min(field.value.length, 4));
+    });
+  }
+  el('joinForm').classList.toggle(
+    'complete',
+    codeInputs.every((field) => field.value.length === 5),
+  );
+}
+codeInputs.forEach((field, index) => {
+  const other = codeInputs[1 - index],
+    toEnd = () => field.setSelectionRange(field.value.length, field.value.length);
+  field.addEventListener('input', () => {
+    // Both codes pasted together fill both fields.
+    const text = cleanCode(field.value);
+    field.value = text.slice(0, 5);
+    if (index === 0 && text.length > 5) other.value = text.slice(5, 10);
+    if (index === 0 && text.length >= 5) other.focus();
+    if (!el('joinStatus').hidden) joinStatus('Ready');
+    paintCodes();
+  });
+  field.addEventListener('keydown', (event) => {
+    if (event.key === 'Backspace' && index === 1 && !field.value) {
+      event.preventDefault();
+      other.focus();
+    }
+    if (event.key === 'Enter' && index === 0 && other.value.length < 5) {
+      event.preventDefault();
+      other.focus();
+    }
+  });
+  for (const name of ['focus', 'click', 'keyup']) field.addEventListener(name, toEnd);
+  for (const name of ['focus', 'blur']) field.addEventListener(name, paintCodes);
+});
+function showNetwork() {
+  el('net').textContent = T(navigator.onLine ? 'Online' : 'No internet');
+  el('net').classList.toggle('off', !navigator.onLine);
+}
+for (const name of ['online', 'offline']) window.addEventListener(name, showNetwork);
+showNetwork();
 function connectedStatus() {
   status(grant ? 'Connected • You have control' : 'Connected • View only');
-  setState('Connected', true);
+  setState(grant ? 'Connected' : 'View only', true);
 }
 function setState(text, ok) {
+  if (el('state').dataset.text === text) return;
+  el('state').dataset.text = text;
   nxLog('state: ' + text);
-  const chip = el('state');
-  chip.textContent = text;
-  chip.classList.toggle('ok', !!ok);
+  el('state').textContent = T(text);
+  el('topBar').classList.toggle('ok', !!ok);
 }
 function receiveControlNotification(text) {
   if (typeof text !== 'string' || !/^control:[0-9]{1,20}$/.test(text)) return;
@@ -615,6 +708,7 @@ function clear() {
   el('home').onload = null;
   el('home').onerror = null;
   el('home').removeAttribute('src');
+  el('waiting').hidden = false;
   if (homeUrl) {
     URL.revokeObjectURL(homeUrl);
     homeUrl = null;
@@ -748,6 +842,7 @@ function receiveHome(event) {
       homeUrl = url;
       pendingHomeUrl = null;
       el('home').hidden = false;
+      el('waiting').hidden = true;
       gamePending = false;
       connectedStatus();
     };
@@ -763,6 +858,7 @@ function receiveHome(event) {
 function videoFrame() {
   if (gamePending || el('home').hidden) {
     el('home').hidden = true;
+    el('waiting').hidden = true;
     gamePending = false;
     connectedStatus();
   }
@@ -772,6 +868,7 @@ if (el('video').requestVideoFrameCallback) el('video').requestVideoFrameCallback
 el('video').addEventListener('playing', () => {
   if (gamePending || el('home').hidden) {
     el('home').hidden = true;
+    el('waiting').hidden = true;
     gamePending = false;
     connectedStatus();
   }
@@ -905,7 +1002,7 @@ el('joinForm').addEventListener('submit', async (event) => {
       }
       if (['failed', 'closed'].includes(connection.connectionState)) {
         clear();
-        status('Connection ended. You can reconnect.' + pathNote(note));
+        status('Connection ended. You can reconnect.', pathNote(note));
       }
     };
     ws = new WebSocket(
@@ -922,9 +1019,9 @@ el('joinForm').addEventListener('submit', async (event) => {
         clear();
         status(
           signalingOpened
-            ? `The browser connection closed during setup or playback (code ${event.code}). You can reconnect.` +
-                pathNote(note)
-            : `The browser could not open the connection (code ${event.code}). Check the test certificate warning and network.`,
+            ? 'The browser connection closed during setup or playback. You can reconnect.'
+            : 'The browser could not open the connection. Check the certificate warning and network.',
+          ` (code ${event.code})` + pathNote(note),
         );
       }
     };
@@ -966,7 +1063,12 @@ el('joinForm').addEventListener('submit', async (event) => {
   } catch (error) {
     if (current === epoch) {
       clear();
-      status(error.message || 'Connection failed.');
+      // fetch reports a dead network as TypeError and the 7 s limit as TimeoutError, in the browser's own words.
+      if (error.name === 'TimeoutError')
+        status('The computer did not answer. Check that Remote Play is open there.');
+      else if (error.name === 'TypeError')
+        status('Could not reach the computer. Check your network.', ` (${error.message})`);
+      else status(error.message || 'Connection failed.');
     }
   }
 });
@@ -984,16 +1086,24 @@ el('disconnect').addEventListener('click', () => {
   clear();
   status('Ready');
 });
-el('sound').addEventListener('click', () => {
-  el('video').muted = !el('video').muted;
-  soundLabel();
-  void el('video')
-    .play()
-    .catch(() => {});
-});
+for (const id of ['sound', 'soundBar'])
+  el(id).addEventListener('click', () => {
+    el('video').muted = !el('video').muted;
+    soundLabel();
+    refreshMenu();
+    void el('video')
+      .play()
+      .catch(() => {});
+  });
 function soundLabel() {
-  el('sound').lastElementChild.textContent = el('video').muted ? 'Off' : 'On';
+  const on = !el('video').muted;
+  el('sound').querySelector('em').textContent = T(on ? 'On' : 'Off');
+  for (const id of ['sound', 'soundBar']) {
+    el(id).setAttribute('aria-pressed', on);
+    el(id).querySelector('use').setAttribute('href', on ? '#i-sound' : '#i-mute');
+  }
 }
+el('homeTile').addEventListener('click', tapHome);
 el('fullscreen').addEventListener('click', () => enterFullscreen());
 window.addEventListener('pagehide', clear);
 
@@ -1032,15 +1142,25 @@ function requestPageFullscreen(lockLandscape) {
     .catch(() => (restoreUiOnExit = false));
 }
 function enterFullscreen() {
-  if (fullscreenElement()) {
+  if (fullscreenElement() && ui.hidden) {
     exitFullscreen();
     return;
   }
   restoreUiOnExit = !ui.hidden && canFullscreen();
   ui.hidden = true;
   applyUi();
-  requestPageFullscreen(true);
+  if (!fullscreenElement()) requestPageFullscreen(true);
+  if (canFullscreen() || standalone()) return;
+  if (iosDevice() && prefs.get('fsHelp', '0') !== '1') {
+    el('fsHelp').hidden = false;
+    el('fsHelpOk').focus();
+  } else if (portraitMq.matches) hint('Turn the phone sideways to see it bigger');
 }
+el('fsHelpOk').addEventListener('click', () => {
+  prefs.set('fsHelp', 1);
+  el('fsHelp').hidden = true;
+  if (portraitMq.matches) hint('Turn the phone sideways to see it bigger');
+});
 // Browsers only allow full screen from a tap or while one is still fresh (about 5 s), so turning the phone cannot start it on its own:
 // the first tap after turning does (a pad button, the circle, the picture), and a hint says so. An installed app is already full screen.
 function wantsFullscreen() {
@@ -1055,22 +1175,30 @@ function wantsFullscreen() {
   );
 }
 let hintTimer = 0;
-function hintFullscreen() {
-  const hint = el('fsHint');
-  hint.hidden = !wantsFullscreen();
+function hint(text) {
   clearTimeout(hintTimer);
-  if (!hint.hidden) hintTimer = setTimeout(() => (hint.hidden = true), 4000);
+  el('fsHint').textContent = T(text);
+  el('fsHint').hidden = false;
+  hintTimer = setTimeout(() => (el('fsHint').hidden = true), 4000);
+}
+function hintFullscreen() {
+  if (wantsFullscreen()) hint('Tap anywhere for full screen');
 }
 document.addEventListener(
   'pointerup',
   () => {
+    if (!wantsFullscreen()) return;
     el('fsHint').hidden = true;
-    if (wantsFullscreen()) requestPageFullscreen(false);
+    requestPageFullscreen(false);
   },
   true,
 );
 function fullscreenChanged() {
-  if (fullscreenElement()) return;
+  if (fullscreenElement()) {
+    if (!touchDevice()) hint('Press Esc to leave full screen');
+    return;
+  }
+  el('fsHint').hidden = true;
   try {
     screen.orientation?.unlock?.();
   } catch {}
@@ -1087,8 +1215,12 @@ document.addEventListener('webkitfullscreenchange', fullscreenChanged);
 let installPrompt = null;
 function showInstall() {
   const can = (!!installPrompt || iosDevice()) && !standalone(); // iOS never offers an install prompt: the button explains the Share menu steps
-  for (const id of ['install', 'installJoin']) el(id).hidden = !can;
-  el('iosHint').hidden = !(iosDevice() && !standalone());
+  for (const id of ['install', 'installGroup']) el(id).hidden = !can;
+  if (!matchMedia('(pointer:coarse)').matches)
+    el('installJoin').querySelector('.option-text').replaceChildren(
+      T('Install as an app'),
+      Object.assign(document.createElement('small'), { textContent: T('It opens in its own window') }),
+    );
 }
 window.addEventListener('beforeinstallprompt', (event) => {
   event.preventDefault();
@@ -1104,8 +1236,7 @@ for (const id of ['install', 'installJoin'])
     const prompt = installPrompt;
     if (!prompt) {
       if (iosDevice()) {
-        el('iosHint').hidden = false;
-        status('To install: tap Share, then Add to Home Screen.');
+        el('iosHint').hidden = !el('iosHint').hidden;
       }
       return;
     }
@@ -1172,6 +1303,8 @@ const ui = {
   hidden: false,
   streamer: prefs.get('streamer', '0') === '1',
   menu: prefs.get('menu', '1') === '1',
+  fill: prefs.get('fill', '0') === '1',
+  padsAnyway: false, // on-screen buttons asked for while a gamepad is connected
   pads: prefs.get('pads', '') === '' ? touchDevice() : prefs.get('pads', '0') === '1',
   rotate: prefs.get('rotate', '1') === '1',
 };
@@ -1179,12 +1312,47 @@ let wasPlayer = false;
 // A phone turned to landscape goes full screen by itself (the interface is hidden); see portraitMq for the way back.
 const rotateMq = matchMedia('(pointer:coarse) and (max-height:520px) and (orientation:landscape)');
 const inPlayer = () => !el('player').hidden;
+// Where the menu takes the place of the on-screen buttons or of the picture: it starts closed there.
+const compactMq = matchMedia('(max-width:860px), (max-height:520px)');
+const padsShown = () => ui.pads && padEnabled && (!gamepadOn || ui.padsAnyway);
+function togglePads() {
+  const show = !padsShown();
+  if (!show && gamepadOn) ui.padsAnyway = false;
+  else ui.pads = show;
+  if (show) {
+    ui.padsAnyway = gamepadOn;
+    if (!padEnabled) el('padToggle').click(); // they send nothing while the controller is off
+  }
+  releaseControls();
+  sendControls();
+  applyUi();
+}
+// "Fill the screen" trims the picture instead of leaving black bars. Only without the interface, and only on screens of a shape near
+// the Switch's: upright on a phone it would leave a thin slice of the game.
+function canFill() {
+  const shape = window.innerWidth / window.innerHeight / (16 / 9);
+  return shape > 0.74 && shape < 1.4 && Math.abs(shape - 1) > 0.01;
+}
+const fillingScreen = () => document.body.classList.contains('fill');
+function applyFill() {
+  document.body.classList.toggle('fill', ui.fill && ui.hidden && inPlayer() && canFill());
+  window.NxUpscale?.layout();
+}
+function toggleFill() {
+  ui.fill = !ui.fill;
+  applyUi();
+}
 function applyUi() {
   const body = document.body,
     player = inPlayer();
-  if (!player) ui.hidden = false; // leaving the stream always brings the interface back
-  // Each time the stream opens: phones in landscape start with the menu closed so the picture has the whole screen.
-  if (player && !wasPlayer && phoneLandscape()) ui.menu = false;
+  if (!player) {
+    // leaving the stream always brings the interface back
+    ui.hidden = false;
+    restoreUiOnExit = false;
+    el('fsHint').hidden = true;
+    if (wasPlayer && fullscreenElement()) exitFullscreen();
+  }
+  if (player && !wasPlayer && compactMq.matches) ui.menu = false;
   if (player && !wasPlayer && ui.rotate && rotateMq.matches) {
     ui.hidden = true;
     hintFullscreen();
@@ -1194,27 +1362,28 @@ function applyUi() {
   body.classList.toggle('ui-hidden', player && ui.hidden);
   body.classList.toggle('streamer', ui.streamer);
   body.classList.toggle('menu-open', ui.menu);
-  body.classList.toggle('show-pads', ui.pads);
+  body.classList.toggle('show-pads', padsShown());
+  applyFill();
   el('streamCircle').hidden = !(player && ui.hidden);
   if (el('streamCircle').hidden && !el('streamMenu').hidden) closeMenu();
   else if (!el('streamCircle').hidden) wakeCircle();
   // Streamer mode never shows what you type: the ID and password fields are masked and the field text is not kept.
   for (const id of ['sessionId', 'password'])
     el(id).type = ui.streamer ? 'password' : id === 'sessionId' ? 'text' : 'text';
-  el('streamerJoin').setAttribute('aria-pressed', ui.streamer);
-  el('streamerJoin').textContent = ui.streamer
-    ? 'Streamer mode on: ID and password are hidden'
-    : 'Streamer mode: hide ID and password';
-  el('padsToggle').setAttribute('aria-pressed', ui.pads);
-  el('padsToggle').querySelector('em').textContent = ui.pads ? 'On' : 'Off';
-  el('rotateToggle').setAttribute('aria-pressed', ui.rotate);
-  el('rotateToggle').querySelector('em').textContent = ui.rotate ? 'On' : 'Off';
+  el('streamerJoin').setAttribute('aria-checked', ui.streamer);
+  paintCodes();
+  el('padsToggle').setAttribute('aria-pressed', padsShown());
+  el('padsToggle').querySelector('em').textContent = T(padsShown() ? 'On' : 'Off');
+  el('rotateToggle').setAttribute('aria-checked', ui.rotate);
+  el('fillToggle').setAttribute('aria-checked', ui.fill);
   el('menu').setAttribute('aria-expanded', ui.menu);
   prefs.set('streamer', ui.streamer ? 1 : 0);
-  if (!phoneLandscape()) prefs.set('menu', ui.menu ? 1 : 0);
+  if (!compactMq.matches) prefs.set('menu', ui.menu ? 1 : 0);
+  prefs.set('fill', ui.fill ? 1 : 0);
   prefs.set('pads', ui.pads ? 1 : 0);
   prefs.set('rotate', ui.rotate ? 1 : 0);
   placeShowButton();
+  refreshMenu();
   if (player) void keepAwake();
   else releaseAwake();
 }
@@ -1222,20 +1391,26 @@ new MutationObserver(applyUi).observe(el('player'), {
   attributes: true,
   attributeFilter: ['hidden'],
 });
-el('hideUi').addEventListener('click', () => {
+function hideInterface() {
   ui.hidden = true;
   applyUi();
-});
+  if (!touchDevice()) hint('Press H to bring the buttons back');
+}
+el('hideUi').addEventListener('click', hideInterface);
 el('streamerJoin').addEventListener('click', () => {
   ui.streamer = !ui.streamer;
   applyUi();
 });
-el('padsToggle').addEventListener('click', () => {
-  ui.pads = !ui.pads;
-  applyUi();
-});
+el('padsToggle').addEventListener('click', togglePads);
+el('fillToggle').addEventListener('click', toggleFill);
+el('configureRow').addEventListener('click', configureController);
+function configureController() {
+  if (el('controller-configure').disabled) status('Press a controller button first.');
+  else el('controller-configure').click();
+}
 el('menu').addEventListener('click', () => {
   ui.menu = !ui.menu;
+  releaseControls(); // on phones the menu covers the on-screen buttons
   applyUi();
 });
 el('rotateToggle').addEventListener('click', () => {
@@ -1276,14 +1451,13 @@ document.addEventListener('keydown', (event) => {
     !/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName || '')
   ) {
     event.preventDefault();
-    ui.hidden = !ui.hidden;
-    applyUi();
+    if (ui.hidden) showInterface();
+    else hideInterface();
   }
 });
-// Stream menu: the hamburger circle (hidden-interface mode) is draggable anywhere (remembered), fades when idle, and a tap without
-// movement opens the same menu as the Android app: Home, Controller >, Exit. "Show interface" is the web's extra row.
+// Stream menu: the round button (hidden-interface mode) is draggable anywhere (remembered), fades when idle, and a tap without
+// movement opens the menu.
 let showPos = null,
-  menuSub = false,
   fadeTimer = 0;
 try {
   showPos = JSON.parse(prefs.get('showPos', 'null'));
@@ -1291,10 +1465,13 @@ try {
 function placeShowButton() {
   const button = el('streamCircle');
   if (button.hidden) return;
-  const margin = 10,
-    w = button.offsetWidth || 52,
-    x = showPos ? showPos.x : window.innerWidth - w - margin - 16,
-    y = showPos ? showPos.y : ui.pads ? 76 : margin + 16; // below the shoulder buttons when the pads are shown
+  const page = getComputedStyle(document.documentElement),
+    inset = (side) => parseFloat(page.getPropertyValue('--inset-' + side)) || 0,
+    beside = padsShown() && !el('controls').hidden, // next to HOME, or under the shoulder buttons on a phone held upright
+    upright = compactMq.matches && !phoneLandscape(),
+    w = button.offsetWidth || 48,
+    x = showPos ? showPos.x : beside && !upright ? window.innerWidth / 2 + 6 : window.innerWidth - w - 18 - inset('r'),
+    y = showPos ? showPos.y : inset('t') + (beside && upright ? 72 : 14);
   button.style.left = Math.max(4, Math.min(window.innerWidth - w - 4, x)) + 'px';
   button.style.top = Math.max(4, Math.min(window.innerHeight - w - 4, y)) + 'px';
   if (!el('streamMenu').hidden) placeMenu();
@@ -1319,41 +1496,27 @@ function tapHome() {
     sendControls();
   }, 150);
 }
-// Back from the hamburger circle. A phone in landscape opens the side panel too: the picture shrinks to fit beside it.
+// Back from the round button. A phone in landscape opens the side panel too: the picture shrinks to fit beside it.
 function showInterface() {
+  restoreUiOnExit = false;
+  if (fullscreenElement() && !touchDevice()) exitFullscreen();
   ui.hidden = false;
+  el('fsHint').hidden = true;
   if (phoneLandscape()) ui.menu = true;
   applyUi();
 }
+// Rows with a switch (on: true or false) stay open so several can be changed at once.
 function menuRows() {
-  const rows = [];
-  if (!menuSub) {
-    rows.push(['Home', tapHome, true]);
-    rows.push(['Controller  ›', () => ((menuSub = true), openMenu()), false]);
-    rows.push(['Show interface', showInterface, true]);
-    rows.push(['Export logs', exportLogs, true]);
-    rows.push(['Exit', () => el('disconnect').click(), true]);
-  } else {
-    rows.push(['‹  Back', () => ((menuSub = false), openMenu()), false]);
-    rows.push([
-      ui.pads ? 'On-screen buttons: On' : 'On-screen buttons: Off',
-      () => {
-        ui.pads = !ui.pads;
-        applyUi();
-      },
-      true,
-    ]);
-    rows.push([touchEnabled ? 'Touch screen: On' : 'Touch screen: Off', () => el('touch').click(), true]);
-    rows.push([
-      'Configure controller',
-      () => {
-        showInterface();
-        if (el('controller-configure').disabled) status('Press a controller button first.');
-        else el('controller-configure').click();
-      },
-      true,
-    ]);
-  }
+  const rows = [],
+    sharp = window.NxUpscale;
+  if (!padsShown() || el('controls').hidden) rows.push({ text: 'HOME', icon: 'home', action: tapHome });
+  if (canFill()) rows.push({ text: 'Fill the screen', on: ui.fill, action: toggleFill });
+  if (sharp?.available) rows.push({ text: 'Sharper picture', on: sharp.mode > 0, action: () => el('upscaleToggle').click() });
+  rows.push({ text: 'Sound', on: !el('video').muted, action: () => el('sound').click() });
+  rows.push({ text: 'On-screen buttons', on: padsShown(), action: togglePads });
+  rows.push({ text: 'Touch screen', on: touchEnabled, action: () => el('touch').click() });
+  rows.push({ text: 'Show everything', icon: 'go', action: showInterface });
+  rows.push({ text: 'Disconnect', out: true, action: () => el('disconnect').click() });
   return rows;
 }
 // The menu goes below the circle, else above it, else beside it (a phone in landscape is too short for either): never over the circle,
@@ -1362,7 +1525,7 @@ function placeMenu() {
   const circle = el('streamCircle'),
     menu = el('streamMenu'),
     gap = 8,
-    w = menu.offsetWidth || 250,
+    w = menu.offsetWidth || 268,
     h = menu.offsetHeight,
     left = circle.offsetLeft,
     top = circle.offsetTop,
@@ -1380,32 +1543,62 @@ function placeMenu() {
   menu.style.top = y + 'px';
 }
 let menuOpenedAt = 0;
-function openMenu() {
-  const menu = el('streamMenu');
+function icon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'),
+    use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  svg.setAttribute('class', 'ic');
+  svg.setAttribute('aria-hidden', 'true');
+  use.setAttribute('href', '#i-' + name);
+  svg.append(use);
+  return svg;
+}
+function fillMenu() {
+  const menu = el('streamMenu'),
+    focused = document.activeElement?.closest?.('#streamMenu button')?.dataset.text;
   menu.replaceChildren();
-  menuOpenedAt = performance.now();
-  for (const [label, action, closes] of menuRows()) {
-    const row = document.createElement('button');
+  for (const { text, icon: picture, on, out, action } of menuRows()) {
+    const row = document.createElement('button'),
+      label = document.createElement('span'),
+      isSwitch = on !== undefined;
     row.type = 'button';
-    row.setAttribute('role', 'menuitem');
-    row.textContent = label;
+    row.className = out ? 'opt out' : 'opt';
+    row.dataset.text = text;
+    row.setAttribute('role', isSwitch ? 'menuitemcheckbox' : 'menuitem');
+    label.textContent = T(text);
+    row.append(label);
+    if (isSwitch) {
+      row.setAttribute('aria-checked', on);
+      row.append(Object.assign(document.createElement('i'), { className: 'tog' }));
+    } else if (picture) row.append(icon(picture));
     row.addEventListener('click', () => {
       // The click that ends the tap opening the menu arrives right after it: not a choice.
       if (performance.now() - menuOpenedAt < 350) return;
-      if (closes) closeMenu();
+      if (!isSwitch) closeMenu();
       action();
     });
     menu.append(row);
+    if (text === focused) row.focus();
   }
-  menu.hidden = false;
+}
+function refreshMenu() {
+  if (el('streamMenu').hidden) return;
+  fillMenu();
+  placeMenu();
+}
+function openMenu() {
+  menuOpenedAt = performance.now();
+  fillMenu();
+  el('streamMenu').hidden = false;
   el('streamMenuCatcher').hidden = false;
   el('streamCircle').setAttribute('aria-expanded', 'true');
+  document.body.classList.add('stream-menu');
+  el('fsHint').hidden = true;
   placeMenu();
   wakeCircle();
 }
 function closeMenu() {
-  menuSub = false;
   el('streamMenu').hidden = true;
+  document.body.classList.remove('stream-menu');
   el('streamMenuCatcher').hidden = true;
   el('streamCircle').setAttribute('aria-expanded', 'false');
   wakeCircle();
@@ -1415,7 +1608,11 @@ el('streamMenuCatcher').addEventListener('pointerdown', (event) => {
   closeMenu();
 });
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && !el('streamMenu').hidden) closeMenu();
+  if (event.key !== 'Escape') return;
+  if (!el('controller-mapping').hidden) el('controller-cancel').click();
+  else if (!el('fsHelp').hidden) el('fsHelpOk').click();
+  else if (!el('streamMenu').hidden) closeMenu();
+  else if (inPlayer() && ui.hidden && !fullscreenElement()) showInterface();
 });
 (() => {
   const button = el('streamCircle');
@@ -1449,8 +1646,14 @@ document.addEventListener('keydown', (event) => {
   };
   button.addEventListener('pointerup', end);
   button.addEventListener('pointercancel', end);
+  button.addEventListener('click', (event) => {
+    if (event.detail === 0) openMenu(); // from the keyboard
+  });
 })();
-window.addEventListener('resize', placeShowButton);
+window.addEventListener('resize', () => {
+  applyFill();
+  placeShowButton();
+});
 // Android long-presses open a context menu or select text; holding a pad button or the picture must not.
 document.addEventListener('contextmenu', (event) => {
   if (event.target.closest?.('#controls, #streamCircle, #streamMenu, #viewport')) event.preventDefault();

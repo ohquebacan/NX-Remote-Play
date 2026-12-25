@@ -20,7 +20,7 @@ for l in "$N"/*.dylib; do strip -S "$l" 2>/dev/null || true; install_name_tool -
 mkdir -p "$A/Contents/MacOS" "$A/Contents/Resources"
 cp -R "$T/." "$A/Contents/MacOS/"
 I=Build/icono.iconset; rm -rf "$I"; mkdir -p "$I"
-for z in 16 32 128 256 512; do sips -z $z $z Source/Desktop/Platform/Resources/Desktop/app_logo.png --out "$I/icon_${z}x$z.png" >/dev/null; sips -z $((z*2)) $((z*2)) Source/Desktop/Platform/Resources/Desktop/app_logo.png --out "$I/icon_${z}x$z@2x.png" >/dev/null; done
+for z in 16 32 128 256 512; do sips -z $z $z Source/Desktop/icono_mac.png --out "$I/icon_${z}x$z.png" >/dev/null; sips -z $((z*2)) $((z*2)) Source/Desktop/icono_mac.png --out "$I/icon_${z}x$z@2x.png" >/dev/null; done
 iconutil -c icns "$I" -o "$A/Contents/Resources/icono.icns"
 V=$(tr -d '\r\n' < Source/Desktop/release_version.txt)
 cat > "$A/Contents/Info.plist" <<P
