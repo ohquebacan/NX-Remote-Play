@@ -201,8 +201,30 @@ static void OmmPolicyThread(void *arg)
     }
 }
 
+// The system's threads are nearly used up on a console with several modules, so a thread that only a USB session needs is
+// created by the first one that does. It stays afterwards. False when the system has none left: nothing is taken down for it.
+static bool StartLate(Thread *t, ThreadFunc f, void *stack, size_t stackSize, const char *what)
+{
+    if (t->handle != INVALID_HANDLE)
+        return true;
+    Result rc = threadCreate(t, f, NULL, stack, stackSize, 0x2C, 3);
+    if (R_SUCCEEDED(rc) && R_FAILED(rc = threadStart(t)))
+        threadClose(t);
+    if (R_FAILED(rc))
+    {
+        memset(t, 0, sizeof(*t));
+        UsbSay("the %s thread was not created: rc=0x%x", what, (unsigned)rc);
+    }
+    return R_SUCCEEDED(rc);
+}
+
 static void DockedPolicyForSession(bool wanted)
 {
+    // never asked for the docked picture: the policy is not ours and there is nothing to put back
+    if (!wanted && g_ommThread.handle == INVALID_HANDLE)
+        return;
+    if (!StartLate(&g_ommThread, OmmPolicyThread, g_ommStack, sizeof(g_ommStack), "docked picture"))
+        return;
     atomic_store(&g_dockedRevertAt, 0);
     atomic_store(&g_dockedWant, wanted ? 2 : 0);
 }
@@ -225,7 +247,7 @@ static int UsbScreenState(void)
     return result;
 }
 
-// Runs on the USB input thread (always alive, wakes every 10-50 ms): bus state changes, a USB thread stuck in one step,
+// Runs on the USB input thread (wakes every 10-50 ms), and on the USB thread until the first host starts that one: bus state changes, a USB thread stuck in one step,
 // the screen switching on/off during a session, and a once-a-minute session heartbeat.
 static void UsbWatchdog(void)
 {
@@ -590,7 +612,14 @@ static void UsbAutoThread(void *arg)
                 helloFirstFailure = svcGetSystemTick();
                 UsbSay("no USB host is reading yet (hello not accepted); this is normal without a cable");
             }
+            if (g_inputThread.handle == INVALID_HANDLE)
+                UsbWatchdog();
             svcSleepThread(100000000ULL);
+            continue;
+        }
+        if (!StartLate(&g_inputThread, UsbInputThread, g_inputStack, sizeof(g_inputStack), "USB controls"))
+        {
+            svcSleepThread(1000000000ULL);
             continue;
         }
         if (helloFailures)
@@ -799,7 +828,5 @@ void UsbAuto_Start(void)
     {
         return;
     }
-    LaunchThread(&g_inputThread, UsbInputThread, NULL, g_inputStack, sizeof(g_inputStack), 0x2C);
     LaunchThread(&g_thread, UsbAutoThread, NULL, g_stack, sizeof(g_stack), 0x2C);
-    LaunchThread(&g_ommThread, OmmPolicyThread, NULL, g_ommStack, sizeof(g_ommStack), 0x2C);
 }

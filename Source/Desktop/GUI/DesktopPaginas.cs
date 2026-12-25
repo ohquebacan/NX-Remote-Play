@@ -96,6 +96,17 @@ internal sealed partial class DesktopView
         Letrero(L("Puedes escribir seguido o pegar los dos códigos juntos.", "Keep typing to fill both, or paste the two codes together."), 90, 436, 16, Gris);
 
         bool highlighted = joinHighlight && complete && activeField.Length == 0;
+        if (highlighted && !kbShown)
+        {
+            // Both codes are in: Backspace corrects the end of the password and pasting two codes replaces them. Anything else typed is ignored.
+            var (text, backspace) = ReadPhysicalKeyboard();
+            if (backspace || TextEntry.Typed(text, "", KbKind.Code, 11).Length == 10)
+            {
+                GoTo(JoinSpec(true)); activeSelectAll = false;
+                ApplyEdit(JoinSpec(true), text, backspace, ref activeSelectAll);
+                highlighted = joinHighlight && activeField.Length == 0;
+            }
+        }
         bool enter = highlighted && (ImGui.IsKeyPressed(ImGuiKey.Enter, false) || ImGui.IsKeyPressed(ImGuiKey.KeypadEnter, false));
         bool join = Boton("Join", L("Entrar", "Join"), 90, 492, 320, enabled: complete, first: complete, highlight: highlighted) || enter;
         if (Boton("Save as favorite", L("Guardar", "Save"), 432, 492, 260, tone: Tono.Borde, enabled: complete))

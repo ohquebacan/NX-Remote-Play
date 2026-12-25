@@ -73,7 +73,7 @@ internal sealed class PunchSource(string server, int port, string id, string pas
             var endpoint = discoverLan ? await Discover() : null;
             if (endpoint is not null)
             {
-                client = await Open(endpoint.Address.ToString(), endpoint.Port, 5000);
+                client = await OpenLan(endpoint);
                 await Authenticate(client.GetStream(), password, Cancellation);
                 Route = "Local network";
             }
@@ -143,23 +143,55 @@ internal sealed class PunchSource(string server, int port, string id, string pas
         catch { Dispose(); throw; }
     }
 
+    // The first time a Mac app talks to a device at home, macOS asks for permission and refuses the connection at once ("No route to
+    // host") without waiting for the answer. So it is tried again for a while, telling the person what to do.
+    async Task<TcpClient> OpenLan(IPEndPoint endpoint)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(20);
+        while (true)
+        {
+            try { return await Open(endpoint.Address.ToString(), endpoint.Port, 5000); }
+            catch (SocketException ex) when (OperatingSystem.IsMacOS() && ex.SocketErrorCode is SocketError.HostUnreachable or SocketError.NetworkUnreachable)
+            {
+                if (DateTime.UtcNow >= deadline) throw new IOException(LanBlocked);
+                ReportMessage(LanPermission);
+                await Task.Delay(1000, Cancellation);
+            }
+        }
+    }
+    internal const string LanPermission = "If macOS asks for access to your local network, allow it.";
+    internal const string LanBlocked = "macOS is blocking the connection to the Switch. Allow NX Remote Play in System Settings, Privacy & Security, Local Network.";
+
     async Task<TcpClient> Open(string host, int targetPort, int timeout, int localPort = 0)
     {
-        var socket = new TcpClient(AddressFamily.InterNetwork);
-        try
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
+        limit.CancelAfter(timeout);
+        return await OpenTcp(host, targetPort, localPort, limit.Token);
+    }
+
+    // Connects to a name or an address, from localPort when it is not 0. The name is looked up here and every address gets a socket
+    // of its own: outside Windows, .NET refuses to connect by name (PlatformNotSupportedException) with a socket that had an option
+    // such as ReuseAddress set, which broke every connection through the server on a Mac.
+    internal static async Task<TcpClient> OpenTcp(string host, int targetPort, int localPort, CancellationToken token)
+    {
+        var addresses = IPAddress.TryParse(host, out var literal) ? new[] { literal } : await Dns.GetHostAddressesAsync(host, AddressFamily.InterNetwork, token);
+        if (addresses.Length == 0) throw new IOException("The server has no IPv4 address.");
+        for (int i = 0; ; i++)
         {
-            socket.NoDelay = true;
-            if (localPort != 0)
+            var socket = new TcpClient(AddressFamily.InterNetwork) { NoDelay = true };
+            try
             {
-                socket.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
-                socket.Client.Bind(new IPEndPoint(IPAddress.Any, localPort));
+                if (localPort != 0)
+                {
+                    socket.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+                    socket.Client.Bind(new IPEndPoint(IPAddress.Any, localPort));
+                }
+                await socket.ConnectAsync(addresses[i], targetPort, token);
+                return socket;
             }
-            using var limit = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
-            limit.CancelAfter(timeout);
-            await socket.ConnectAsync(host, targetPort, limit.Token);
-            return socket;
+            catch (SocketException) when (i + 1 < addresses.Length) { socket.Dispose(); }
+            catch { socket.Dispose(); throw; }
         }
-        catch { socket.Dispose(); throw; }
     }
 
     // on Windows a UDP socket that sent to a host answering "port unreachable" (ICMP) makes the next

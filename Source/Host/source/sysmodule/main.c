@@ -147,11 +147,6 @@ extern void LocalMirror_Configure(int liteSlot, int remoteSlot);
 
 // from source/hidplus/udp_manager.cpp (compiled as C++, but declared with C linkage
 // there via extern "C", so a plain forward declaration here is enough)
-extern void networkThread(void *arg);
-
-static Thread hidplus_thread;
-static alignas(0x1000) u8 hidplus_thread_stack[0x1000];
-
 // Avoid persistent outbound relay registration in this sysmodule: prior testing found
 // console sleep/restart failures that were not fixed by timing or polling changes.
 // Keep signaling resource lifetimes bounded; do not restore a held-open outbound
@@ -160,17 +155,8 @@ static alignas(0x1000) u8 hidplus_thread_stack[0x1000];
 void NxRemotePlay_Main(void)
 {
 
-    // Runs independently of the streaming mode below - forwards controller input via
-    // sys-hidplus's UDP protocol (port 8000) regardless of whether video/audio goes
-    // out over USB or network. See source/hidplus for the merged-in implementation.
-    Result hidplusRc =
-        threadCreate(&hidplus_thread, networkThread, NULL, hidplus_thread_stack, sizeof(hidplus_thread_stack), 0x30, 3);
-    if (R_SUCCEEDED(hidplusRc))
-    {
-        Result startRc = threadStart(&hidplus_thread);
-        (void)startRc;
-    }
-
+    // Controller input: the local mirror's thread, which also serves sys-hidplus's UDP protocol (port 8000) and the
+    // console's own buttons. See source/hidplus for the merged-in implementation.
     LocalMirror_Configure(-1, -1);
 
     // The console's Session ID/Password client (register/refresh/wake, LAN identity) - see PunchWake.h. It always

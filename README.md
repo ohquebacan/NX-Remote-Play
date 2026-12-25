@@ -22,7 +22,7 @@ Juega tu Nintendo Switch en otra pantalla. Esta es una copia modificada de [NX R
 
 ## Estado
 
-Es una beta. En una Switch Lite con firmware 23.6 y Atmosphère 1.12.3, el módulo enciende sin errores y abre la sala. Todavía falta probar a fondo la transmisión en 23.6, las apps nuevas de Mac y Windows conectadas a la consola y la página del navegador en iPhone y Android. Los parches del sistema son los originales, hechos para 23.0.1 y 23.5.0.
+Es una beta. En una Switch Lite con firmware 23.6 y Atmosphère 1.12.3, se jugó Mario Kart 8 Deluxe desde una Mac. Todavía falta probar la app de Windows en una PC, el cable USB con una Lite, varias personas a la vez y la página del navegador en iPhone y Android. Con muchos módulos encendidos, la consola puede cerrarse al abrir un juego: apaga los que no uses. Los parches del sistema son los originales, hechos para 23.0.1 y 23.5.0.
 
 Los cambios están en [CAMBIOS-OQB.md](CAMBIOS-OQB.md). La licencia es la misma del original, [GPL-2.0](LICENSE).
 

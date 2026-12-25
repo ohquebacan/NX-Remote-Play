@@ -291,6 +291,7 @@ internal sealed partial class DesktopView : View
             joinIdSpec = new() { Id = "Session ID", Title = "ID", Get = () => id, Set = value => id = value, Kind = KbKind.Code, Max = 5 };
             joinPasswordSpec = new() { Id = "Password", Title = L("Clave", "Password"), Get = () => this.password, Set = value => this.password = value, Kind = KbKind.Code, Max = 5 };
             joinIdSpec.Next = () => GoTo(joinPasswordSpec);
+            joinPasswordSpec.Previous = () => GoTo(joinIdSpec);
             joinPasswordSpec.Next = () => { CloseKeyboard(); activeField = ""; joinHighlight = true; };
         }
         joinIdSpec.Masked = joinPasswordSpec.Masked = () => Program.Options.StreamerMode;

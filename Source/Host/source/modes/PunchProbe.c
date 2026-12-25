@@ -941,12 +941,22 @@ static void PunchProbeThread(void *arg)
 
 // Starts the viewer's own session thread (its stack is part of the viewer place). The previous session on this place
 // has ended (it released the place as its last act), so joining it is immediate.
-static void LaunchViewerThread(Viewer *v, ThreadFunc fn)
+// False when the system has no thread left for it: that viewer is refused, the console goes on.
+static bool LaunchViewerThread(Viewer *v, ThreadFunc fn)
 {
     if (Viewers_ThreadStarted(v))
         JoinThread(Viewers_Thread(v));
     Viewers_MarkThreadStarted(v);
-    LaunchThread(Viewers_Thread(v), fn, v, Viewers_StackBase(v), Viewers_StackSize(), 0x2C);
+    Thread *t = Viewers_Thread(v);
+    Result rc = threadCreate(t, fn, v, Viewers_StackBase(v), Viewers_StackSize(), 0x2C, 3);
+    if (R_SUCCEEDED(rc) && R_FAILED(rc = threadStart(t)))
+        threadClose(t);
+    if (R_FAILED(rc))
+    {
+        t->handle = INVALID_HANDLE; // nothing to join next time
+        NetworkSupportLine("viewer slot %d refused: its thread was not created (rc=0x%x)", Viewers_Slot(v), (unsigned)rc);
+    }
+    return R_SUCCEEDED(rc);
 }
 
 static void FirePunchProbe(void)
@@ -960,7 +970,8 @@ static void FirePunchProbe(void)
         return;
     }
     NetworkSupportLine("viewer slot %d reserved; starting connection worker", Viewers_Slot(v));
-    LaunchViewerThread(v, PunchProbeThread);
+    if (!LaunchViewerThread(v, PunchProbeThread))
+        Viewers_Release(v);
 }
 
 // Entry point for PunchWake.c's UDP CHECKIN loop - fires the exact same probe attempt as a
@@ -1124,7 +1135,7 @@ static void LanAuthAndStream(Viewer *v, int conn)
 
 static int g_lanConn[VIEWER_MAX];
 
-static void LaunchViewerThread(Viewer *v, ThreadFunc fn);
+static bool LaunchViewerThread(Viewer *v, ThreadFunc fn);
 
 static void LanSessionThread(void *arg)
 {
@@ -1294,7 +1305,11 @@ static void LanHostThread(void *arg)
             // The session (auth, handshake, streaming) runs on the viewer's own thread so this loop can keep answering
             // DISCOVER for the next viewer.
             g_lanConn[Viewers_Slot(viewer)] = conn;
-            LaunchViewerThread(viewer, LanSessionThread);
+            if (!LaunchViewerThread(viewer, LanSessionThread))
+            {
+                SocketClose(&conn);
+                Viewers_Release(viewer);
+            }
         }
         lastTick = svcGetSystemTick(); // a long LAN session is not a "console slept" stall
     }
@@ -1303,24 +1318,25 @@ static void LanHostThread(void *arg)
 static u8 alignas(0x1000) LanHostStackArea[0x6000 + LOGGING_STACK_BOOST];
 static Thread LanHostThreadHandle;
 
-static u8 alignas(0x1000) ButtonWatcherStackArea[0x1000 + LOGGING_STACK_BOOST];
-static Thread ButtonWatcherThreadHandle;
+static atomic_bool g_buttonWatcherReady;
 
-static void ButtonWatcherThread(void *arg)
+// Called over and over by the local mirror thread (hidplus), which wakes often enough; it has no thread of its own.
+void PunchProbe_WatchButtons(void)
 {
-    (void)arg;
+    static PadState pad;
+    static bool wasHeld, triggeredThisHold, padReady;
+    static u64 holdStartTick, lastTick;
 
-    PadState pad;
-    padInitializeDefault(&pad);
-
-    bool wasHeld = false;
-    u64 holdStartTick = 0;
-    bool triggeredThisHold = false;
-
-    while (true)
+    if (!atomic_load(&g_buttonWatcherReady) || svcGetSystemTick() - lastTick < armNsToTicks(100ULL * 1000 * 1000))
+        return;
+    lastTick = svcGetSystemTick();
+    if (!padReady)
     {
-        svcSleepThread(100ULL * 1000 * 1000); // 100ms poll
+        padInitializeDefault(&pad);
+        padReady = true;
+    }
 
+    {
         padUpdate(&pad);
         bool isHeld = (padGetButtons(&pad) & HidNpadButton_Y) != 0;
 
@@ -1381,7 +1397,6 @@ void PunchProbe_StartButtonWatcher(FsFileSystem *sdCard)
 
     LaunchThread(&LanHostThreadHandle, LanHostThread, NULL, LanHostStackArea, sizeof(LanHostStackArea), 0x2C);
 
-    LaunchThread(&ButtonWatcherThreadHandle, ButtonWatcherThread, NULL, ButtonWatcherStackArea,
-                 sizeof(ButtonWatcherStackArea), 0x2C);
+    atomic_store(&g_buttonWatcherReady, true);
 }
 

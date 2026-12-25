@@ -51,6 +51,7 @@ internal sealed partial class DesktopView
         internal required int Max;
         internal Func<bool> Masked = () => false;
         internal Action? Next;                          // when the box fills up
+        internal Action? Previous;                      // Backspace pressed in the empty box
     }
 
     FieldSpec kbSpec = new() { Id = "", Title = "", Get = () => "", Set = _ => { }, Kind = KbKind.Code, Max = 0 };
@@ -75,12 +76,15 @@ internal sealed partial class DesktopView
     // Hides the keyboard if it is showing (the next Osk() call, which is inside its popup, closes it).
     void CloseKeyboard() => kbCloseRequest = true;
 
-    // Moves on to a box: the keyboard follows if it is up, otherwise the box starts taking typing. Its text is selected so the first
-    // character replaces it.
+    // Whether choosing a box selects its text, so that the first character replaces it. A code that is still incomplete is not
+    // selected: typing goes on where it was left.
+    static bool SelectsAll(FieldSpec spec) => spec.Get().Length is > 0 and var length && (spec.Kind != KbKind.Code || length == spec.Max);
+
+    // Moves on to a box: the keyboard follows if it is up, otherwise the box starts taking typing.
     void GoTo(FieldSpec spec)
     {
         joinHighlight = false;
-        bool selectAll = spec.Get().Length > 0;
+        bool selectAll = SelectsAll(spec);
         if (kbShown) (kbSpec, kbShift, kbSelectAll) = (spec, false, selectAll);
         else if (!padMode) (activeField, activeSelectAll) = (spec.Id, selectAll);
     }
@@ -113,6 +117,12 @@ internal sealed partial class DesktopView
             return;
         }
         string before = spec.Get(), value = before;
+        // Only a new press steps back: holding Backspace to empty this box must not go on into the previous one.
+        if (backspace && before.Length == 0 && spec.Previous is { } previous)
+        {
+            if (ImGui.IsKeyPressed(ImGuiKey.Backspace, false)) { previous(); selectAll = false; }
+            return;
+        }
         if (selectAll && (backspace || TextEntry.Typed(typed, "", spec.Kind, spec.Max).Length > 0)) { value = ""; selectAll = false; }
         else if (backspace && value.Length > 0) value = value[..^1];
         if (!backspace) value = TextEntry.Typed(typed, value, spec.Kind, spec.Max);
@@ -159,14 +169,17 @@ internal sealed partial class DesktopView
         {
             joinHighlight = false;
             if (padMode && !ImGui.IsMouseReleased(ImGuiMouseButton.Left)) OpenKeyboard(spec);   // A on the box
-            else if (!active) (activeField, activeSelectAll, active) = (spec.Id, spec.Get().Length > 0, true);
+            else if (!active) (activeField, activeSelectAll, active) = (spec.Id, SelectsAll(spec), true);
+            else activeSelectAll = false;   // a second click goes on at the end of the text instead of replacing it
         }
-        if (!keyboardUp && (active || focused && ImGui.GetIO().NavVisible && !padMode))
+        // A box that is only focused takes typing when no other box is: the ID keeps the focus after passing on to the password, and
+        // would otherwise take the password's first character and be replaced by it.
+        if (!keyboardUp && (active || activeField.Length == 0 && !joinHighlight && focused && ImGui.GetIO().NavVisible && !padMode))
         {
             var (text, backspace) = ReadPhysicalKeyboard();
             if (text.Length > 0 || backspace)
             {
-                if (!active) (activeField, activeSelectAll, active) = (spec.Id, spec.Get().Length > 0, true);
+                if (!active) (activeField, activeSelectAll, active) = (spec.Id, SelectsAll(spec), true);
                 joinHighlight = false;
                 ApplyEdit(spec, text, backspace, ref activeSelectAll);
             }

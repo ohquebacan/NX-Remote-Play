@@ -53,7 +53,7 @@ ServerManager g_server_manager;
  * sphaira here, the binder traffic stopped dead at the key press). The
  * same "one blocked call ties up one thread of several" design the grc
  * server below uses. */
-constexpr size_t ViThreads = 4;                                                   /* this one and three more */
+constexpr size_t ViThreads = 3; /* this one and two more; four upstream, the system has few to give */
 alignas(os::ThreadStackAlignment) constinit u8 g_vi_stacks[ViThreads - 1][16_KB]; /* 32, 5 used */
 constinit os::ThreadType g_vi_threads[ViThreads - 1];
 void ViLoopThread(void *)
@@ -212,6 +212,22 @@ Result UiServerManager::OnNeedsToAccept(int port_index, Server *server)
     }
 }
 
+/* The system processes share 608 threads. A console with several modules has almost none left (605 in use, measured on a
+ * Switch Lite), and starting a game while streaming then takes the console down: a system process cannot create a thread, and
+ * neither can the error screen. The kernel keeps 416 more for them that are only handed out on request; the firmware's own
+ * switch for it is application_extra_thread!enable_system_extra_thread. Asking again when they are already in use changes nothing. */
+void BoostSystemThreads()
+{
+    ::Result rc = ::pmshellInitialize();
+    if (R_SUCCEEDED(rc))
+    {
+        rc = ::pmshellBoostSystemThreadResourceLimit();
+        ::pmshellExit();
+    }
+    mitm::applet::SupportLine("system threads: extra ones requested rc=0x%x", rc);
+    mitm::applet::SupportPools("after asking for threads");
+}
+
 alignas(os::ThreadStackAlignment) u8 g_video_main_stack[24_KB];
 os::ThreadType g_video_main_thread;
 void NxrpMain(void *)
@@ -228,6 +244,7 @@ void NxrpMain(void *)
     g_nvstream_qp = 24;
     g_nvstream_gop = 60;
     g_probe_delay_s = 2;
+    BoostSystemThreads();
     StartControlService(); // donor transfer-memory  (no upstream viewer UI)
     StartAppWatch();
     StartAppletWatch();
@@ -235,7 +252,6 @@ void NxrpMain(void *)
     NXRP_ABORT_UNLESS(g_server_manager.RegisterMitmServer<ViRootMitm>(PortIndex_AppletMitm, AppletMitmServiceName));
     NXRP_ABORT_UNLESS(
         g_server_manager.RegisterMitmServer<ViManagerRootMitm>(PortIndex_ViManagerMitm, ViManagerMitmServiceName));
-    StartAmMitm(); // returns donor memory before a browser applet needs it
     StartUiBinderMitm();
     const s32 prio = os::GetThreadPriority(os::GetCurrentThread());
     for (size_t i = 0; i < ViThreads - 1; ++i)
@@ -245,6 +261,7 @@ void NxrpMain(void *)
         os::StartThread(&g_vi_threads[i]);
     }
     StartVicWorker();
+    StartAmMitm(); // returns donor memory before a browser applet needs it; last, because it may wait for am
     LogMark("NX-Remote-Play video mitms registered; waiting for a TCP viewer and source");
     SupportLine("started: waiting for a viewer");
     LoopProcessSafely(g_server_manager, "nxrp.vi");

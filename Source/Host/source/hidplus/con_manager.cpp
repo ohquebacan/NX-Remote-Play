@@ -359,9 +359,11 @@ static bool ControllerAppletOpen()
 }
 
 static Thread g_mirrorThread;
-alignas(0x1000) static u8 g_mirrorStack[0x2000];
+alignas(0x1000) static u8 g_mirrorStack[0x4000]; // also the UDP port and the buttons
 
 static void MirrorThread(void *);
+static void ServiceUdpAndButtons();
+extern "C" void PunchProbe_WatchButtons(void);
 
 static void StartMirrorThread()
 {
@@ -686,6 +688,7 @@ static void MirrorThread(void *)
 
     while (true)
     {
+        ServiceUdpAndButtons();
         const u64 pollNow = svcGetSystemTick();
         if (g_pmReady && (g_orderPollTick == 0 || armTicksToNs(pollNow - g_orderPollTick) >= ORDER_POLL_NS))
         {
@@ -986,27 +989,20 @@ extern "C" void ApplyRelayHidPlusStateSlot(int slot, struct input_message messag
     mutexUnlock(&pkgMutex);
 }
 
-void networkThread(void *_)
+// One look at the UDP controller port and at the console's own buttons. The mirror thread calls it on every turn: neither
+// needs a thread of its own, and the system has very few to give on a console with several modules.
+static void ServiceUdpAndButtons()
 {
     struct input_message temporal_pkg;
-    printToFile("Starting Network Loop Thread!");
-    while (true)
+    PunchProbe_WatchButtons();
+    int poll_res = poll_udp_input(&temporal_pkg);
+    mutexLock(&pkgMutex);
+    if (poll_res == 0)
     {
-        int poll_res = poll_udp_input(&temporal_pkg);
-        mutexLock(&pkgMutex);
-
-        if (poll_res == 0)
-        {
-            fakeConsState = temporal_pkg;
-            apply_fake_con_state(fakeConsState);
-        }
-        else
-        {
-            fakeConsState.magic = 0;
-            svcSleepThread(1e+7l);
-        }
-        mutexUnlock(&pkgMutex);
-
-        svcSleepThread(-1);
+        fakeConsState = temporal_pkg;
+        apply_fake_con_state(fakeConsState);
     }
+    else
+        fakeConsState.magic = 0;
+    mutexUnlock(&pkgMutex);
 }

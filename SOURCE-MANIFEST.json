@@ -23,8 +23,8 @@
     },
     {
       "Path": "README.md",
-      "Bytes": 28166,
-      "SHA256": "6262245687457F52C73846CD2458A34497954B50A1C8E892445845081A036F71"
+      "Bytes": 28253,
+      "SHA256": "E5AC3910B11AA625D62C6FCB33CDE419E5FC7BF7D83936C50866A546A9DA1C19"
     },
     {
       "Path": "Source/Android/app/build.gradle",
@@ -433,8 +433,8 @@
     },
     {
       "Path": "Source/Desktop/Bridge/DesktopPunchHost.cs",
-      "Bytes": 5877,
-      "SHA256": "C291F8A6C9BA3CB91C408176600C28F7A827516A54E0092B30AE27089EF1757B"
+      "Bytes": 5500,
+      "SHA256": "638F44AC554020A4DA9A879FE6C6A50DF1D1DF91FDF6185A90C9BB0EC5853D31"
     },
     {
       "Path": "Source/Desktop/Bridge/IBridgeHostSource.cs",
@@ -614,7 +614,7 @@
     {
       "Path": "Source/Desktop/Core/UpdateCheck.cs",
       "Bytes": 6098,
-      "SHA256": "5D25F6D22CAAEF0DC180F572FDB843CB56F9C03DA4A9C014FE4C338D3EA8FD63"
+      "SHA256": "32D636B06BAB9CF3634C1BBE867B27A0CB386CF55C203925215C50C2E801BE51"
     },
     {
       "Path": "Source/Desktop/Core/VideoBitrateMeter.cs",
@@ -648,13 +648,13 @@
     },
     {
       "Path": "Source/Desktop/GUI/DesktopTextInput.cs",
-      "Bytes": 29503,
-      "SHA256": "E4E86D120213F313C385D696631C7ADB0BF36A0B6D7AC7766C9AF3BDC5617328"
+      "Bytes": 30549,
+      "SHA256": "897DC03A405E4569869E9D2040387113C71F43481A6578B6BEA7B9BE5D6CC94A"
     },
     {
       "Path": "Source/Desktop/GUI/DesktopView.cs",
-      "Bytes": 55923,
-      "SHA256": "FF4B0A9A4AE8A0F89A8A8069DFBC837406A2324D199E848FF4C838F7C77CAC46"
+      "Bytes": 55987,
+      "SHA256": "FB27066B44E37C16E5F7884E90623294BBA0C4DB9E239FF0E9A2A891BFD25549"
     },
     {
       "Path": "Source/Desktop/GUI/Interfaces.cs",
@@ -838,8 +838,8 @@
     },
     {
       "Path": "Source/Desktop/Sources/PunchSource.cs",
-      "Bytes": 21622,
-      "SHA256": "4A1F4D247501A5AA8148555A8534A84BCFF530D56E9D82BFE6EE89C8802B7AD6"
+      "Bytes": 23738,
+      "SHA256": "361650C83B5EBCC8BFE17ADAECB3A9AE808C3818C7862D87C8BF3D2CC9CA8C4A"
     },
     {
       "Path": "Source/Desktop/Sources/UdpmClient.cs",
@@ -2353,8 +2353,8 @@
     },
     {
       "Path": "Source/Host/source/hidplus/con_manager.cpp",
-      "Bytes": 41501,
-      "SHA256": "3030730599AFB0871305AB43247CA5A2C8DC6C7E5F1AC8470AFBD6559C85935C"
+      "Bytes": 41707,
+      "SHA256": "ABB4A9840F662766CC6EE7D7A1A4BA7AF9E53B2773AB2A5BFCBB0C440541B269"
     },
     {
       "Path": "Source/Host/source/hidplus/con_manager.hpp",
@@ -2468,13 +2468,13 @@
     },
     {
       "Path": "Source/Host/source/modes/PunchProbe.c",
-      "Bytes": 51253,
-      "SHA256": "34D5C32FCB372240F2B168A102D912683081FC438CB4A9D2B4C6C1E066390744"
+      "Bytes": 51927,
+      "SHA256": "CE51DAE24D4C70B459E0969EE0D19F2032D59348C47C9DE5C3E4B66EE8C24DC3"
     },
     {
       "Path": "Source/Host/source/modes/PunchProbe.h",
-      "Bytes": 3115,
-      "SHA256": "DEC8766CE6B9E069CD8EB9BAC93DEFF5222321671B22B511A35B253F7F0273CF"
+      "Bytes": 3151,
+      "SHA256": "5BA10C8D28775C4477F7FC4B6353B6DF026ABDD0EE875B2C9FF072B985A44EDD"
     },
     {
       "Path": "Source/Host/source/modes/PunchWake.c",
@@ -2498,8 +2498,8 @@
     },
     {
       "Path": "Source/Host/source/modes/UsbAuto.c",
-      "Bytes": 35614,
-      "SHA256": "275E250E32BD54BD0EBA8D1AD8187D724EF4BE8D24F362EF042CD8D6DF43B4CD"
+      "Bytes": 36799,
+      "SHA256": "87B42152199880DC1FF92A3E35569C658E68990B7F6000A244F09FFC20D89A86"
     },
     {
       "Path": "Source/Host/source/modes/UsbAuto.h",
@@ -2598,8 +2598,8 @@
     },
     {
       "Path": "Source/Host/source/nxrp_layers.cpp",
-      "Bytes": 31430,
-      "SHA256": "689FB05B289951A654326AD21C956E803FB7A243F2F2A0C88AEF9959AAE6B49B"
+      "Bytes": 31642,
+      "SHA256": "CCB31547C58340DDD9D9FE4D0D57E1551C81EC505EE0B1FAFECEAACEA599CD9D"
     },
     {
       "Path": "Source/Host/source/nxrp_layers.h",
@@ -2623,8 +2623,8 @@
     },
     {
       "Path": "Source/Host/source/nxrp_video/applet_mitm_am.cpp",
-      "Bytes": 12878,
-      "SHA256": "572CCDE8A122AF17CB7D04B006B292F7BE5F3D27372D1E307B4BB0FF9505D140"
+      "Bytes": 13461,
+      "SHA256": "3D8FF821CE6091933F438BB26C75B4ACDEC0EFE62A110714AA5030068BDFA2BC"
     },
     {
       "Path": "Source/Host/source/nxrp_video/applet_mitm_am.hpp",
@@ -2653,8 +2653,8 @@
     },
     {
       "Path": "Source/Host/source/nxrp_video/applet_mitm_dbgpump.cpp",
-      "Bytes": 12769,
-      "SHA256": "B6FED54A240F92F4FD234E365FEFDEAFCFF3B4394B84AEFA74F43D39FD756FC0"
+      "Bytes": 13144,
+      "SHA256": "A086E507E099E540A9A3D9906054D270B0383C6D8D8964C7EB8322E5E6883325"
     },
     {
       "Path": "Source/Host/source/nxrp_video/applet_mitm_dbgpump.hpp",
@@ -2698,13 +2698,13 @@
     },
     {
       "Path": "Source/Host/source/nxrp_video/applet_mitm_log.cpp",
-      "Bytes": 25224,
-      "SHA256": "16744C60824B7460FD60C14D633ED7DCAEE64DCF0117E6D7109F85BAF0A7FF02"
+      "Bytes": 25933,
+      "SHA256": "6C8EBA24EC6AEAE5DB8A69E5FD029E59C6709054F01BCEFE825E4E27907E8553"
     },
     {
       "Path": "Source/Host/source/nxrp_video/applet_mitm_log.hpp",
-      "Bytes": 7898,
-      "SHA256": "7D4704508BC6F53A95831539B8237AA13C12C795D18CAB9E4596A33A799022E1"
+      "Bytes": 8233,
+      "SHA256": "5DF8898CDB7F517C6FD6563F973CE5951D2615B9EF0D789D3BAAA6B385F784B3"
     },
     {
       "Path": "Source/Host/source/nxrp_video/applet_mitm_nv.cpp",
@@ -2718,8 +2718,8 @@
     },
     {
       "Path": "Source/Host/source/nxrp_video/applet_mitm_service.cpp",
-      "Bytes": 33410,
-      "SHA256": "FCC13E335467E374512F01A83FD3E5D3A2B0FABE3B7852A7E0C38F264E976D00"
+      "Bytes": 35717,
+      "SHA256": "02E2F2DAD0FA935170DADE0CEF2A27078BBFFDEE01A81A6ADB678C563C273445"
     },
     {
       "Path": "Source/Host/source/nxrp_video/applet_mitm_service.hpp",
@@ -2778,8 +2778,8 @@
     },
     {
       "Path": "Source/Host/source/nxrp_video/nxrp_video_runtime.cpp",
-      "Bytes": 11151,
-      "SHA256": "DA2B7F2602329C6F10E66E1A7040087DC2B45C0C7AEBFA30E283CF1B8361262E"
+      "Bytes": 12043,
+      "SHA256": "FDD8E6E1059D9547301D903F180E1285D7ABCB51C28878B66FC20005C5F1C2ED"
     },
     {
       "Path": "Source/Host/source/nxrp_video/nxrp_video_transport.cpp",
@@ -2803,8 +2803,8 @@
     },
     {
       "Path": "Source/Host/source/sysmodule/main.c",
-      "Bytes": 8560,
-      "SHA256": "C4D4637EEDF3A90CE4083B3AA6E3F4D9933F10BCC7AA4F90834E43C59A3671B5"
+      "Bytes": 8097,
+      "SHA256": "92DB02A06EA072A6BEBD8193A4B302A40BD4963BA34F0C4BAE9F9C653686AB4E"
     },
     {
       "Path": "Source/Host/source/sysmodule/unified_entry.cpp",
@@ -3589,7 +3589,7 @@
     {
       "Path": "Source/Rendezvous/Web/app.js",
       "Bytes": 65240,
-      "SHA256": "0A358F5BCA5F2B310D856262CBF89D935BC9AA1FD6703D8D35BA2172E1F28FF4"
+      "SHA256": "74F49BEA23EDB0423178DD9948FA5B32E4BBFA44F018B8635D212F60B6D8468D"
     },
     {
       "Path": "Source/Rendezvous/Web/assets/app_logo.png",
@@ -3708,13 +3708,13 @@
     },
     {
       "Path": "CAMBIOS-OQB.md",
-      "Bytes": 2889,
-      "SHA256": "97DAE34897EC980E71A475B4AABF03443179713DF6C4675C208AC7FB5BEC0FAC"
+      "Bytes": 4339,
+      "SHA256": "0DD1A0CA5F1A2D5F24539D99E68D8D76BC619B2F76541CF965B93C5CEFAC8EBB"
     },
     {
       "Path": "Source/Desktop/Core/Idioma.cs",
-      "Bytes": 8947,
-      "SHA256": "78E5B118C2ABE3372BD930A23A8E87E6238E5DF937A2333101673D87D9224D45"
+      "Bytes": 9323,
+      "SHA256": "783FA1051D5B097132280BC6A4880989B3507C72C4152CD6232575EF3ABB9F1B"
     },
     {
       "Path": "Source/Desktop/GUI/DesktopAjustes.cs",
@@ -3733,8 +3733,8 @@
     },
     {
       "Path": "Source/Desktop/GUI/DesktopPaginas.cs",
-      "Bytes": 14346,
-      "SHA256": "0895952A1D437BA7DC1B67FA54838F32A8F00ADB59B10F815894F3844DE41D18"
+      "Bytes": 14939,
+      "SHA256": "AAE2A7A5AD551032952A1B88D8CD71CC68B0E61103B49201F419693A5ADDB352"
     },
     {
       "Path": "Source/Desktop/Platform/Resources/Desktop/BebasNeue-Regular.ttf",

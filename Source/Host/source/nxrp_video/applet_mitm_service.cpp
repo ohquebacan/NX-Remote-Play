@@ -680,8 +680,58 @@ void LogProcessMemory(u64 app_pid)
     }
 }
 
+/* Which program holds the system's threads. They share one limit, and a console that reaches it stops starting games. */
+void ReportThreads()
+{
+    static u64 pids[96];
+    static u64 tids[320];
+    s32 n = 0;
+    if (R_FAILED(::svcGetProcessList(&n, pids, 96)))
+    {
+        return;
+    }
+    char line[200];
+    size_t len = 0;
+    u32 total = 0, refused = 0;
+    ::Result last = 0;
+    for (s32 i = 0; i < n; ++i)
+    {
+        os::NativeHandle h = os::InvalidNativeHandle;
+        ncm::ProgramLocation loc = {};
+        cfg::OverrideStatus st = {};
+        if (R_FAILED(::ams::pm::dmnt::AtmosphereGetProcessInfo(std::addressof(h), std::addressof(loc),
+                                                               std::addressof(st), os::ProcessId{pids[i]})))
+        {
+            continue;
+        }
+        s32 threads = 0;
+        const ::Result rc = ::svcGetThreadList(&threads, tids, 320, h);
+        os::CloseNativeHandle(h);
+        if (R_FAILED(rc))
+        {
+            ++refused;
+            last = rc;
+            continue;
+        }
+        total += static_cast<u32>(threads);
+        len += static_cast<size_t>(std::snprintf(line + len, sizeof(line) - len, " %llx=%d",
+                                                 static_cast<unsigned long long>(loc.program_id.value), threads));
+        if (len > sizeof(line) - 32)
+        {
+            SupportLine("threads:%s", line);
+            len = 0;
+        }
+    }
+    if (len > 0)
+    {
+        SupportLine("threads:%s", line);
+    }
+    SupportLine("threads: %u in %d processes, %u not readable (rc=0x%x)", total, n, refused, last);
+}
+
 void AppWatchThread(void *)
 {
+    u32 looks = 0;
     u64 last = ~UINT64_C(0);
     const bool info_ok = [] {
         SmUse sm_pm;
@@ -707,10 +757,25 @@ void AppWatchThread(void *)
         }
         // Focus IPC must not block the independent donor-memory watchdog.
         HybridPollFocus();
+        ++looks;
+        if (looks == 20 || looks == 250)
+        {
+            ReportThreads();
+            SupportPools("threads by program");
+        }
         os::SleepThread(TimeSpan::FromMilliSeconds(100));
     }
 }
 } // namespace
+
+bool SystemThreadsToSpare(u32 wanted)
+{
+    u64 used = 0, limit = 0;
+    return R_FAILED(::ams::pm::dmnt::AtmosphereGetCurrentLimitInfo(std::addressof(used), std::addressof(limit),
+                                                                   ::ams::pm::ResourceLimitGroup_System,
+                                                                   svc::LimitableResource_ThreadCountMax)) ||
+           limit >= used + wanted + ThreadsLeftForTheSystem;
+}
 
 void StartAppWatch()
 {

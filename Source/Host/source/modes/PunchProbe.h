@@ -19,6 +19,7 @@
 //
 // Loads the rendezvous server (server.txt or the built-in default) for PunchWake.c and starts the button watcher.
 void PunchProbe_StartButtonWatcher(FsFileSystem *sdCard);
+void PunchProbe_WatchButtons(void);
 
 // Fires a probe attempt from a non-button trigger (PunchWake.c's UDP CHECKIN loop). See
 // PunchProbe.c's definition for why this skips the button watcher's game-focus guard.

@@ -23,6 +23,8 @@ internal static class Idioma
         ["Local network"] = "En tu red",
         ["Internet"] = "Por internet",
         ["Looking for the Switch on this network..."] = "Buscando la Switch en tu red…",
+        ["If macOS asks for access to your local network, allow it."] = "Si macOS pide acceso a la red local, permítelo.",
+        ["macOS is blocking the connection to the Switch. Allow NX Remote Play in System Settings, Privacy & Security, Local Network."] = "macOS bloquea la conexión con la Switch. Activa NX Remote Play en Ajustes, Privacidad y seguridad, Red local.",
         ["Waking the Switch..."] = "Llamando a la Switch…",
         ["Waiting for the Switch to respond..."] = "Esperando que responda la Switch…",
         ["Connecting to the Switch..."] = "Conectando con la Switch…",

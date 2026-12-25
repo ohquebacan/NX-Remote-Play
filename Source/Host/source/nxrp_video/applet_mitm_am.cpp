@@ -263,7 +263,20 @@ void StartAmMitm()
     /* am's pointer buffer must fit in ours, or accepting a session aborts */
     {
         os::NativeHandle h = os::InvalidNativeHandle;
-        if (const Result rc = sm::GetServiceHandle(std::addressof(h), AppletOeServiceName); R_FAILED(rc))
+        /* While the console starts, appletOE's few sessions can all be taken for a moment (sm says OutOfSessions). Giving up
+         * at once left the whole boot without the browser guard. */
+        Result rc = sm::GetServiceHandle(std::addressof(h), AppletOeServiceName);
+        u32 tries = 1;
+        for (; sm::ResultOutOfSessions::Includes(rc) && tries < 50; ++tries)
+        {
+            os::SleepThread(TimeSpan::FromMilliSeconds(100));
+            rc = sm::GetServiceHandle(std::addressof(h), AppletOeServiceName);
+        }
+        if (tries > 1)
+        {
+            LogLine("am: appletOE was busy, asked %u times", tries);
+        }
+        if (R_FAILED(rc))
         {
             LogLine("am: appletOE not reachable rc=0x%x - no browser guard while streaming", rc.GetValue());
             return;

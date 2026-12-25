@@ -616,6 +616,12 @@ bool DzEnsure()
     {
         return g_dz_state > 0;
     }
+    if (!ams::mitm::applet::SystemThreadsToSpare(1))
+    {
+        g_dz_state = -1;
+        ams::mitm::applet::LogLine("layers: the system has few threads left - single-thread copy");
+        return false;
+    }
     os::InitializeEvent(std::addressof(g_dz_go), false, os::EventClearMode_AutoClear);
     os::InitializeEvent(std::addressof(g_dz_done), false, os::EventClearMode_AutoClear);
     if (R_FAILED(os::CreateThread(std::addressof(g_dz_thread), DzMain, nullptr, g_dz_stack, sizeof(g_dz_stack),

@@ -569,6 +569,16 @@ void SupportPools(const char *when)
                                                static_cast<unsigned long long>(used >> 20),
                                                static_cast<unsigned long long>(tot >> 20)));
     }
+    u64 threads = 0, thread_limit = 0;
+    if (n < sizeof(b) - 1 &&
+        R_SUCCEEDED(::ams::pm::dmnt::AtmosphereGetCurrentLimitInfo(std::addressof(threads), std::addressof(thread_limit),
+                                                                   ::ams::pm::ResourceLimitGroup_System,
+                                                                   svc::LimitableResource_ThreadCountMax)))
+    {
+        n += static_cast<size_t>(std::snprintf(b + n, sizeof(b) - n, " system threads %llu/%llu;",
+                                               static_cast<unsigned long long>(threads),
+                                               static_cast<unsigned long long>(thread_limit)));
+    }
     static const struct
     {
         ::ams::pm::ResourceLimitGroup g;

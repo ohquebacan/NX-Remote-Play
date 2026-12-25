@@ -44,17 +44,7 @@ internal sealed class DesktopPunchHost : IAsyncDisposable
             catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
         });
     }
-    internal static async Task<TcpClient> Open(string host, int port, int localPort, CancellationToken token)
-    {
-        var socket = new TcpClient(AddressFamily.InterNetwork) { NoDelay = true };
-        try
-        {
-            socket.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
-            socket.Client.Bind(new IPEndPoint(IPAddress.Any, localPort));
-            await socket.ConnectAsync(host, port, token); return socket;
-        }
-        catch { socket.Dispose(); throw; }
-    }
+    internal static Task<TcpClient> Open(string host, int port, int localPort, CancellationToken token) => PunchSource.OpenTcp(host, port, localPort, token);
     internal static async Task Attempt(string server, BridgeRouteReply route, NativeForwarder native, CancellationToken token)
     {
         if (route.PunchPort is < 1 or > 65535 || route.PunchTicket?.Length != 64) throw new IOException("Invalid P2P host ticket.");

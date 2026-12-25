@@ -257,10 +257,20 @@ bool Initialize()
     g_initialized = true;
     os::InitializeEvent(std::addressof(g_start_event), false, os::EventClearMode_AutoClear);
     os::InitializeEvent(std::addressof(g_idle_event), false, os::EventClearMode_AutoClear);
+    /* A game is starting and the system needs threads for it too: with few left the helpers are not worth taking them. */
+    const bool spare = SystemThreadsToSpare(NumHelpers);
+    if (!spare)
+    {
+        LogLine("   debug pump: the system has few threads left - no helpers, continues run on core 3");
+    }
     for (u32 i = 0; i < NumHelpers; ++i)
     {
         os::InitializeMessageQueue(std::addressof(g_req_mq[i]), g_req_buf[i], 1);
         os::InitializeMessageQueue(std::addressof(g_res_mq[i]), g_res_buf[i], 1);
+        if (!spare)
+        {
+            continue;
+        }
         /* A failure here (the NPDM not allowing core i) is not fatal:
          * that core's continues then run on core 3, as before . */
         const Result rc = os::CreateThread(std::addressof(g_helper_thread[i]), HelperThread,
