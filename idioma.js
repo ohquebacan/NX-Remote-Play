@@ -31,7 +31,8 @@ const NX_TEXTS = {
   'Check for updates': 'Buscar actualizaciones',
   'Export logs': 'Guardar el reporte de fallas',
   'See all versions': 'Ver todas las versiones',
-  'Based on NX Remote Play, by ElectroTamp. GPL-2.0 license.': 'Basada en NX Remote Play, de ElectroTamp. Licencia GPL-2.0.',
+  'Based on NX Remote Play, by': 'Basada en NX Remote Play, de',
+  '. GPL-2.0 license.': '. Licencia GPL-2.0.',
   // connection
   Ready: 'En línea',
   'Enter the five-character ID and password.': 'Escribe los dos códigos completos. Son cinco letras o números cada uno.',

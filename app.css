@@ -449,6 +449,13 @@ details[open] .arrow {
   color: var(--soft);
   font-size: 0.86rem;
 }
+.based a {
+  display: inline;
+  border: 0;
+  color: #fff;
+  font-size: inherit;
+  text-decoration: underline;
+}
 .opts > .based {
   padding: 12px 16px;
 }
