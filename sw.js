@@ -1,6 +1,6 @@
 'use strict';
 // Keeps the whole page on the phone, so it opens even when its address does not answer. A new version replaces it all at once.
-const CACHE = 'oqb-72582ef22c57';
+const CACHE = 'oqb-304837aa576d';
 const FILES = [
   './',
   'app.css',
