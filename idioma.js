@@ -15,7 +15,7 @@ const NX_TEXTS = {
   Online: 'En línea',
   'No internet': 'Sin internet',
   'Where do I find the codes?': '¿Dónde veo los códigos?',
-  'On the Mac or PC, open OQB Remote Play and connect the Switch by USB.': 'En la Mac o PC, abre OQB Remote Play y conecta la Switch por USB.',
+  'On the Mac or PC, open OQB Remote Play and connect the Switch by cable or Wi-Fi.': 'En la Mac o PC, abre OQB Remote Play y conecta la Switch por cable o por Wi-Fi.',
   'Choose Invite, then open the link or scan the QR code. You join without typing anything.':
     'Toca Invitar y abre el enlace o escanea el QR. Así entras sin escribir nada.',
   'Asked for codes? They are the ID and password on that same screen.': '¿Te pide códigos? Son el ID y la clave de esa misma pantalla.',

@@ -775,8 +775,15 @@ async function deviceKeyPair() {
   return pair;
 }
 const toHex = (bytes) => Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, '0')).join('');
+// Without a nickname the host lists the kind of device. An iPad's Safari says it is a Mac, but only the iPad has a touch screen.
+function deviceKind() {
+  const agent = navigator.userAgent;
+  if (/iPhone|iPod/.test(agent)) return 'iPhone';
+  if (/iPad/.test(agent) || (/Macintosh/.test(agent) && navigator.maxTouchPoints > 1)) return 'iPad';
+  return (/Android|Windows|Macintosh|Linux/.exec(agent) || [''])[0].replace('Macintosh', 'Mac').replace('Windows', 'PC');
+}
 async function answerKeyOffer(channel, challengeHex) {
-  const name = cleanNickname(el('nickname').value);
+  const name = cleanNickname(el('nickname').value) || deviceKind();
   if (name && channel.readyState === 'open') channel.send('n1,' + name);
   if (!window.isSecureContext || !crypto.subtle || !window.indexedDB || !/^[0-9a-f]{32}$/.test(challengeHex)) return;
   try {
