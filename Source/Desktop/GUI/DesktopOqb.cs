@@ -249,8 +249,22 @@ internal sealed partial class DesktopView
         if (back) { Flecha(63, 683, -1, Blanco); Letrero(label, 82, 682.5f, 18); }
         else { Ico("aj", 60, 671, 22, Blanco); Letrero(label, 92, 682.5f, 18); }
         pieIzquierda = 46 + width;
-        pieDerecha = 1220 - Ancho(Nombre, 16);
-        Letrero(Nombre, 1220, 682.5f, 16, Gris, 2);
+        if (back)
+        {
+            pieDerecha = 1220 - Ancho(Nombre, 16);
+            Letrero(Nombre, 1220, 682.5f, 16, Gris, 2);
+            return pressed;
+        }
+        // The first page already has the app's name at the top: there this line credits the original project and opens its page.
+        const string author = "ElectroTamp";
+        string based = L("Basada en NX Remote Play, de ", "Based on NX Remote Play, by ");
+        pieDerecha = 1220 - Ancho(author, 17) - Ancho(based, 17);
+        float link = pieDerecha - 14, linkWidth = 1220 - link + 14;
+        if (Zona("autor", link, 660, linkWidth, 45, out hot, out ring)) Platform.SystemUtil.OpenURL(UpdateCheck.OriginalPage);
+        if (hot) Caja(link, 660, linkWidth, 45, 22.5f, Hex(0xFFFFFF, .08f));
+        if (ring) Foco(link, 660, linkWidth, 45, 22.5f);
+        Letrero(based, pieDerecha, 682.5f, 17, Gris);
+        Letrero(author, 1220, 682.5f, 17, hot ? Lima : Blanco, 2);
         return pressed;
     }
     float pieIzquierda, pieDerecha;

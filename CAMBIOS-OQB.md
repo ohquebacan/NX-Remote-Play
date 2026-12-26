@@ -115,3 +115,10 @@ El APK es el oficial, sin cambios. El código de `Source/Android` ya tiene el lo
 - La app se llama OQB Remote Play en Mac, Windows, Switch y la página web. El crédito a NX Remote Play, de ElectroTamp, y la licencia GPL-2.0 están en «Más información».
 - El programa de Mac y Windows pasa a llamarse `OQB-Remote-Play`. No cambian `NX-Remote-Play.nro`, las carpetas de ajustes ni los nombres de las descargas.
 - Ya no se muestra el saludo del servidor con el nombre original. Los demás avisos del servidor siguen saliendo.
+
+## Proyecto original más visible (`+oqb.6`)
+
+- `Source/Nro/source/Scenes/SceneHost.cpp`, `Network/UpdateCheck.hpp`: el inicio de la app de Switch nombra a ElectroTamp, y «Más información» lleva el enlace y el QR de su proyecto.
+- `Source/Desktop/GUI/DesktopOqb.cs`, `DesktopAjustes.cs`, `Source/Desktop/Core/UpdateCheck.cs`: lo mismo en el inicio y en Ayuda de las apps de Mac y Windows; al tocarlo se abre su proyecto.
+- `Source/Rendezvous/Web/index.html`, `app.css`, `idioma.js`: su nombre es un enlace en la página del navegador.
+- El módulo de Switch es el mismo de la `+oqb.5`.

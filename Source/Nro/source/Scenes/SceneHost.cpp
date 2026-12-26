@@ -624,8 +624,14 @@ void Pie(const char *action)
 {
     Network::Announcements::Poll();
     Caja(30, 647, 1220, 1, 0, Blanco);
-    const std::string credit = "OQB Remote Play";
+    // The first page already has the app's name at the top: there this line credits the original project.
+    std::string credit = currentPage == Page::Home ? L("Basada en NX Remote Play, de ", "Based on NX Remote Play, by ") : "OQB Remote Play";
     Letrero(credit, 60, 682, 18, Gris);
+    if (currentPage == Page::Home)
+    {
+        Letrero("ElectroTamp", 60 + Ancho(credit, 18), 682, 18);
+        credit += "ElectroTamp";
+    }
     bool pressed;
     float x = Ayuda("A", action, 1219, pressed);
     if (currentPage != Page::Home)
@@ -1201,6 +1207,22 @@ void Titulo(const char *title, const char *first, const char *second, const char
     Letrero(first, 630, 188, 18);
     Letrero(second, 630, 214, 18);
 }
+// QR code of UpdateCheck::OriginalPage (level L): one number per row, its first square in the highest of the 29 bits.
+constexpr u32 QrOriginal[] = {
+    0x1FC9E67F, 0x10536141, 0x175F495D, 0x174E665D, 0x1750705D, 0x105A2741, 0x1FD5557F, 0x00195900,
+    0x1A64C276, 0x1096FD49, 0x17CC9E9E, 0x19A0F216, 0x1D51B9CB, 0x130F1180, 0x0EF5517F, 0x1225EDCA,
+    0x1C677122, 0x0CB875E9, 0x127910B3, 0x07B249B3, 0x10D373F4, 0x001AFB17, 0x1FD8D552, 0x104CD51C,
+    0x1742B9F2, 0x1755937E, 0x17425B1D, 0x105AAF92, 0x1FD119FA,
+};
+void CodigoOriginal(float x, float y)
+{
+    constexpr int squares = std::size(QrOriginal), side = 4, margin = 12;
+    Caja(x, y, squares * side + 2 * margin, squares * side + 2 * margin, 10, Blanco);
+    for (int row = 0; row < squares; ++row)
+        for (int column = 0; column < squares; ++column)
+            if (QrOriginal[row] >> (squares - 1 - column) & 1)
+                Caja(x + margin + column * side, y + margin + row * side, side, side, 0, Hex(0x08060B));
+}
 Zona Campo(const char *name, const std::string &title, const std::string &value, float y, ImU32 color)
 {
     const Zona zone = Tocar(name, 614, y, 592, 82);
@@ -1411,15 +1433,19 @@ void RenderSettings()
                                  : update == Update::Failed   ? L("No pudimos revisar. Mira tu internet.", "Could not check. Look at your connection.")
                                  : update == Update::Checking ? L("Buscando…", "Checking…")
                                                               : L("Sin revisar", "Not checked");
-        Titulo(L("VERSIÓN", "VERSION"), "OQB Remote Play", Network::UpdateCheck::FullVersion().c_str(), "consola_sala", 930, 120);
-        Caja(614, 330, 592, 82, 16, Hex(0x050407, .62f), Hex(0xFFFFFF, .1f));
-        Linea(line, 638, 360, 20, 540, update == Update::Available ? Lima : update == Update::UpToDate ? Verde : update == Update::Failed ? Rojo : Blanco);
-        Linea(Network::UpdateCheck::ReleasesPage + std::strlen("https://"), 638, 388, 16, 540, Celeste);
-        Parrafo(L("Abre esa página en tu celular o computadora, baja la versión y copia sus archivos a la SD.",
-                  "Open that page on a phone or computer, download the version and copy its files to the SD card."), 630, 452, 16, 560, Gris);
+        Titulo(L("VERSIÓN", "VERSION"), "OQB Remote Play", Network::UpdateCheck::FullVersion().c_str(), "consola_sala", 930, 112);
+        Caja(614, 258, 592, 78, 16, Hex(0x050407, .62f), Hex(0xFFFFFF, .1f));
+        Linea(line, 638, 286, 20, 540, update == Update::Available ? Lima : update == Update::UpToDate ? Verde : update == Update::Failed ? Rojo : Blanco);
+        Linea(Network::UpdateCheck::ReleasesPage + std::strlen("https://"), 638, 313, 16, 540, Celeste);
+        Caja(614, 350, 592, 156, 16, Hex(0x050407, .62f), Hex(0xFFFFFF, .1f));
+        Letrero(L("PROYECTO ORIGINAL", "ORIGINAL PROJECT"), 638, 381, 32, Blanco, 0, Letra::Titulo, 1);
+        Linea(L("NX Remote Play, de ElectroTamp", "NX Remote Play, by ElectroTamp"), 638, 418, 20, 400);
+        Linea(Network::UpdateCheck::OriginalPage + std::strlen("https://"), 638, 447, 16, 400, Celeste);
+        Linea(L("Escanea el código para ver su trabajo.", "Scan the code to see their work."), 638, 476, 15, 400, Gris);
+        CodigoOriginal(1058, 358);
         if (Boton("tversion", L("Buscar ahora", "Check now"), 910, 552, 300) && update != Update::Checking)
             Network::UpdateCheck::Start();
-        Linea(L("Basada en NX Remote Play, de ElectroTamp. Licencia GPL-2.0.", "Based on NX Remote Play, by ElectroTamp. GPL-2.0 license."), 910, 602, 15, 592, Gris, 1);
+        Linea(L("Las dos son libres, con licencia GPL-2.0.", "Both are free software, under the GPL-2.0 license."), 910, 602, 15, 592, Gris, 1);
     }
     ImGui::PopItemFlag();
     Pie(L("Elegir", "Select"));

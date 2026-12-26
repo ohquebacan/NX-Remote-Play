@@ -163,7 +163,8 @@ internal sealed partial class DesktopView
             default:
                 Open(L("Buscar una versión nueva", "Look for a new version"), L("Tienes la ", "You have ") + UpdateCheck.FullVersion + ".", Tr(UpdateCheck.StatusText), UpdateCheck.Start);
                 Open(L("Página de descargas", "Downloads page"), UpdateCheck.ReleasesPageLabel, open, () => SystemUtil.OpenURL(UpdateCheck.ReleasesPage));
-                Open(L("Más información", "More information"), L("OQB Remote Play está basada en NX Remote Play, de ElectroTamp. Es libre, con licencia GPL-2.0.", "OQB Remote Play is based on NX Remote Play, by ElectroTamp. It is free software under the GPL-2.0 license."), open, () => SystemUtil.OpenURL(UpdateCheck.ProjectPage));
+                Open(L("Proyecto original", "Original project"), L("NX Remote Play, de ElectroTamp", "NX Remote Play, by ElectroTamp") + "  ·  " + UpdateCheck.OriginalPageLabel, open, () => SystemUtil.OpenURL(UpdateCheck.OriginalPage));
+                Open(L("Más información", "More information"), L("OQB Remote Play está basada en su trabajo. Las dos son libres, con licencia GPL-2.0.", "OQB Remote Play is based on their work. Both are free software under the GPL-2.0 license."), open, () => SystemUtil.OpenURL(UpdateCheck.ProjectPage));
                 Open(L("Guardar los registros", "Save the logs"), L("Un archivo para pedir ayuda. Puede llevar direcciones: revísalo antes de mandarlo.", "A file for getting help. It may hold addresses: check it before you send it."), L("Guardar", "Save"), () =>
                 {
                     try { var path = SupportReport.SaveBundle(); Notify(L("Registros guardados", "Logs saved"), Path.GetFileName(path), Good, 8); SystemUtil.OpenURL(Path.GetDirectoryName(path)!); }

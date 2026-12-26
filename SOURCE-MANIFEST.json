@@ -613,8 +613,8 @@
     },
     {
       "Path": "Source/Desktop/Core/UpdateCheck.cs",
-      "Bytes": 6174,
-      "SHA256": "BD15D24DA88CC333B018ECE266401ED8A02AC36AD5F9C7A000E647A77B6522DA"
+      "Bytes": 6353,
+      "SHA256": "C6BD61355B46FA9F75E9EDFC8FB596E1548D425E458D2B0168BA7503F752B6BC"
     },
     {
       "Path": "Source/Desktop/Core/VideoBitrateMeter.cs",
@@ -3088,8 +3088,8 @@
     },
     {
       "Path": "Source/Nro/source/Network/UpdateCheck.hpp",
-      "Bytes": 1484,
-      "SHA256": "A8E8EA5AD3F2B83B1A493EB3AA92480EDA2752B0F9B7256961B410EE3148C167"
+      "Bytes": 1661,
+      "SHA256": "81215252EB4EAF0224C1914874DDAB8ACF0DAB4549BD5AD9F2357482B3C40732"
     },
     {
       "Path": "Source/Nro/source/Network/ViewerName.hpp",
@@ -3128,8 +3128,8 @@
     },
     {
       "Path": "Source/Nro/source/Scenes/SceneHost.cpp",
-      "Bytes": 88752,
-      "SHA256": "6F572C6556260D0021CAAB7548E6F975491DC3C2AEBD74F91E9CEFEEDA28E5AD"
+      "Bytes": 90351,
+      "SHA256": "A55CE118E3F8C3DD3AAD269566B6B6C2FD132952F82D09A3089C6B0CDBAA2AFC"
     },
     {
       "Path": "Source/Nro/source/Scenes/Scenes.hpp",
@@ -3548,13 +3548,13 @@
     },
     {
       "Path": "Source/Rendezvous/Web/app.css",
-      "Bytes": 33004,
-      "SHA256": "5590B812F0C4981F08C20F3DE1A2C1BA5C8426CEF3FA7D66FDC19143337BC346"
+      "Bytes": 33116,
+      "SHA256": "7CBB4B95C4C48C1F9B9F34AF5294C0C0A2E1AD5E0B9DDB242A34D26BD3FF05ED"
     },
     {
       "Path": "Source/Rendezvous/Web/app.js",
       "Bytes": 68409,
-      "SHA256": "0ECD9EA33502C40EE6F6DE0A72AA5BDB2E1D2D5A0195978F41FA8BC82C0160FD"
+      "SHA256": "9935DF19356FE644B609CB3DE3F2A992D261AAC4E60B442362720EBFDC3BBA16"
     },
     {
       "Path": "Source/Rendezvous/Web/assets/app_logo.png",
@@ -3608,8 +3608,8 @@
     },
     {
       "Path": "Source/Rendezvous/Web/index.html",
-      "Bytes": 18050,
-      "SHA256": "E14992E539A7CFD561C49EA9E0A1993E324B71037430126BACB5C12FE854A619"
+      "Bytes": 18232,
+      "SHA256": "9E2FD73922F9D700AC99F614455CB04B74B4098187E70F6001E4E7F08CEB0CEE"
     },
     {
       "Path": "Source/Rendezvous/Web/manifest.webmanifest",
@@ -3673,8 +3673,8 @@
     },
     {
       "Path": "CAMBIOS-OQB.md",
-      "Bytes": 10264,
-      "SHA256": "AB6E10901AFB6E1E453892CAFBCA84D1D37872ED684ACF497501FC44B571B9E5"
+      "Bytes": 10855,
+      "SHA256": "E73D2B022D51A7493AD88B4A94E8F1E8872DF1F9C5B490C616D05312C4580E55"
     },
     {
       "Path": "Source/Desktop/Core/Idioma.cs",
@@ -3683,8 +3683,8 @@
     },
     {
       "Path": "Source/Desktop/GUI/DesktopAjustes.cs",
-      "Bytes": 32270,
-      "SHA256": "C13431AADE72C21014F4B6B0F40ABACB2C2AF3E48AA147E9D124FC6C794E1EF3"
+      "Bytes": 32481,
+      "SHA256": "0CEFE1CB49BA4DA122654C25903EC2D9B39640FD59155A47ED69F3BD1D791AF8"
     },
     {
       "Path": "Source/Desktop/GUI/DesktopJuego.cs",
@@ -3693,8 +3693,8 @@
     },
     {
       "Path": "Source/Desktop/GUI/DesktopOqb.cs",
-      "Bytes": 15181,
-      "SHA256": "E027C6B42295C17CDEFB755CE20FD7EF1E312631D9FD8C67D85ABC9CA067FCD8"
+      "Bytes": 16037,
+      "SHA256": "70B4CB7FB9718CA3EE61CA11367881FE809D1A4B0888075563A1827988F90942"
     },
     {
       "Path": "Source/Desktop/GUI/DesktopPaginas.cs",
@@ -3818,8 +3818,8 @@
     },
     {
       "Path": "Source/Rendezvous/Web/idioma.js",
-      "Bytes": 13476,
-      "SHA256": "282A67A4CABF789F86E298383E6279A328E679423187C08D4703DB17422E8D4A"
+      "Bytes": 13462,
+      "SHA256": "3C09B917C0170FA8C39C6CAAE581CCC42D29FFA9648BA845292857D48140D9CB"
     },
     {
       "Path": "build-mac.sh",
