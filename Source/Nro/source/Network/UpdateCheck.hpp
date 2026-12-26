@@ -8,7 +8,7 @@ namespace Network::UpdateCheck
 // This app is published in the OH! QUE BACAN fork, not in the original project.
 constexpr const char *ReleasesPage = "https://github.com/ohquebacan/NX-Remote-Play/releases";
 // Number of this edition: the N of the "+oqb.N" at the end of its release tag. Raise it with every release.
-constexpr int Edition = 4;
+constexpr int Edition = 5;
 std::string FullVersion();
 
 enum class State

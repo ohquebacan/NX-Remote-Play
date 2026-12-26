@@ -73,7 +73,7 @@ public sealed class BridgeSignalingServer : IAsyncDisposable
         // whose WebSocket handshake uses extended CONNECT.
         app.MapMethods("/v1/rtc/socket",new[] {"GET","CONNECT"},rtc.Socket);
         foreach(var asset in new[] {("/","index.html","text/html; charset=utf-8"),
-            ("/app.js","app.js","text/javascript; charset=utf-8"),("/controller.js","controller.js","text/javascript; charset=utf-8"),("/upscale.js","upscale.js","text/javascript; charset=utf-8"),("/fsr.js","fsr.js","text/javascript; charset=utf-8"),("/assets/LICENSE-FSR1.txt","assets/LICENSE-FSR1.txt","text/plain"),("/app.css","app.css","text/css; charset=utf-8"),
+            ("/app.js","app.js","text/javascript; charset=utf-8"),("/controller.js","controller.js","text/javascript; charset=utf-8"),("/upscale.js","upscale.js","text/javascript; charset=utf-8"),("/pads.js","pads.js","text/javascript; charset=utf-8"),("/fsr.js","fsr.js","text/javascript; charset=utf-8"),("/assets/LICENSE-FSR1.txt","assets/LICENSE-FSR1.txt","text/plain"),("/app.css","app.css","text/css; charset=utf-8"),
             ("/manifest.webmanifest","manifest.webmanifest","application/manifest+json"),
             ("/sw.js","sw.js","text/javascript; charset=utf-8"),
             ("/assets/icon-192.png","assets/icon-192.png","image/png"),("/assets/icon-512.png","assets/icon-512.png","image/png"),("/assets/icon-maskable-512.png","assets/icon-maskable-512.png","image/png"),("/assets/apple-touch-icon.png","assets/apple-touch-icon.png","image/png"),

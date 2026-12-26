@@ -2,7 +2,7 @@
 # Compila OQB Remote Play para Mac con Apple Silicon. Las bibliotecas se esperan en Build/deps/mac (las prepara deps-mac.sh).
 set -euo pipefail
 cd "$(dirname "$0")"
-D=Build/deps/mac; T=Build/mac; A="Build/OQB Remote Play.app"
+D=Build/deps/mac; T=Build/mac; A="Build/recien-compilada.noindex/OQB Remote Play.app" # .noindex: el buscador de la Mac no la muestra
 export DOTNET_CLI_TELEMETRY_OPTOUT=1
 rm -rf "$T" "$A"
 dotnet publish Source/Desktop/Client.csproj -c Release -r osx-arm64 --self-contained true -p:PublishTrimmed=false -p:PublishSingleFile=false -p:DebugType=none "-p:PathMap=$PWD=/nxrp" -o "$T" > Build/mac-build.log 2>&1 || { grep -E 'error' Build/mac-build.log | sort -u | head; exit 1; }

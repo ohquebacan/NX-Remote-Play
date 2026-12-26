@@ -1,6 +1,6 @@
 # Cambios de OH! QUÉ BACÁN
 
-Basado en NX Remote Play 1.0.0-beta.2, de ElectroTamp (GPL-2.0). Cambios del 24 y 25 de diciembre de 2026.
+Basado en NX Remote Play 1.0.0-beta.2, de ElectroTamp (GPL-2.0). Cambios del 24 al 26 de diciembre de 2026.
 
 ## Switch
 
@@ -33,6 +33,12 @@ Los programas del sistema comparten 608 hilos. Con varios módulos encendidos ca
 - `Source/Nro/source/Platform/Regreso.hpp` (nuevo), `main.cpp`, `Scenes/Scenes.hpp`: si otra app la abre con `--volver "sdmc:/ruta.nro"`, al salir regresa a esa app.
 - `Source/Nro/source/Network/UpdateCheck.cpp`, `UpdateCheck.hpp`: busca versiones nuevas en esta página y distingue `+oqb.N`.
 - `Source/Host/source/hidplus/con_manager.cpp`, `con_manager.hpp`: cada jugador tiene un control de otro color.
+
+### La sala se cierra sola (`+oqb.5`)
+
+- `Source/Host/source/modes/PunchWake.c`, `Viewers.c`, `Viewers.h`: si la sala está abierta y nadie se conecta en 5 minutos, se cierra. No se cierra con alguien conectado, con el cable a una computadora ni con la app abierta en pantalla.
+- `Source/Nro/source/Scenes/SceneHost.cpp`: «Cierre automático» en Ajustes, para apagarlo o encenderlo. Se guarda en `/config/nxremoteplay/auto_close.txt`.
+- `Source/Nro/source/Network/LogExport.cpp`: el registro anota ese ajuste.
 
 ## Mac
 
@@ -95,6 +101,10 @@ La idea de encontrarse por redes públicas viene de [Trystero](https://github.co
 
 - `Source/Rendezvous/Web/`: diseño nuevo para entrar y para jugar, en español e inglés (`idioma.js`), con pantalla completa y la opción de llenar la pantalla.
 - `Source/Rendezvous/BridgeSignalingServer.cs`: sirve los archivos nuevos y permite buscar actualizaciones.
+
+### Acomodar botones (`+oqb.5`)
+
+- `Source/Rendezvous/Web/pads.js` (nuevo), `app.js`, `index.html`, `app.css`, `idioma.js` y `Source/Rendezvous/BridgeSignalingServer.cs`: cuatro acomodos listos para los botones en pantalla (Normal, Grandes, Pequeños y Retro) y uno propio, con lugar, tamaño y transparencia. Se guarda en el teléfono, aparte para vertical y horizontal.
 
 ## Android
 

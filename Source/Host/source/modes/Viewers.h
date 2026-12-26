@@ -36,6 +36,7 @@ Viewer *Viewers_Reserve(ViewerKind kind);
 void Viewers_Release(Viewer *v);        // end of the session; also detaches it if it was streaming
 void Viewers_PunchPhaseDone(Viewer *v); // the punch attempt got its peer (or gave up): another attempt may now start
 bool Viewers_PunchWaiting(void);        // some punch attempt is still waiting for a connector
+bool Viewers_Busy(void);                // somebody is in (network or USB), or a place is waiting for them
 int Viewers_Count(void);                // places in use (waiting + streaming)
 int Viewers_Slot(const Viewer *v);
 

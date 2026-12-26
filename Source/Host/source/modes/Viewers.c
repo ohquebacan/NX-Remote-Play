@@ -913,6 +913,16 @@ bool Viewers_PunchWaiting(void)
     return waiting;
 }
 
+bool Viewers_Busy(void)
+{
+    mutexLock(&g_gate);
+    bool busy = g_usbActive;
+    for (int i = 0; i < VIEWER_MAX && !busy; i++)
+        busy = g_viewers[i].reserved;
+    mutexUnlock(&g_gate);
+    return busy;
+}
+
 int Viewers_Count(void)
 {
     int used = 0;

@@ -26,7 +26,7 @@ internal static class UpdateCheck
     public static string Latest = "";
 
     // Number of this OH! QUE BACAN edition: the N of the "+oqb.N" at the end of its release tag. Raise it with every release.
-    const int Edition = 4;
+    const int Edition = 5;
     public static string Version { get; } = RunningVersion();
     public static string FullVersion => $"{Version}+oqb.{Edition}";
     // Ends every rendezvous-server command so the server can refuse versions it no longer accepts.

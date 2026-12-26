@@ -2,6 +2,7 @@
 #include "modes.h"
 #include "PunchProbe.h"
 #include "BridgeOwner.h"
+#include "Viewers.h"
 #include "DirectOwnerProtocol.h"
 #include "../net/sockets.h"
 #include "../net/server_config.h"
@@ -113,6 +114,7 @@ static u16 g_pendingPort;
 
 // NRO-facing hosting state for CMD_GET_HOSTING_STATE.
 #define ENABLED_STATE_PATH "/config/nxremoteplay/hosting_enabled.txt"
+#define AUTO_CLOSE_PATH "/config/nxremoteplay/auto_close.txt" // written only by the NRO
 static atomic_bool g_enabled = true;
 static HostingSnapshot g_snapshot;
 static void SetSnapshot(HostingState state, const char *errorMessage)
@@ -611,6 +613,45 @@ static void CheckServerFile(void)
     atomic_store(&g_serverChanged, true);
 }
 
+// An open room that nobody uses closes by itself, exactly as if the user had turned it off (also for the next start).
+// Somebody connected, a USB computer or the app itself in front of the user keep it open; opening it starts the count again.
+#define IDLE_CLOSE_NS (5ULL * 60 * 1000 * 1000 * 1000)
+static _Atomic u64 g_idleSince; // 0 = count from the next look
+
+// Absent file = yes (the default). A leading '0' = the user wants the room open until they close it themselves.
+static bool AutoCloseWanted(void)
+{
+    FsFile file;
+    if (!g_sdCard || R_FAILED(fsFsOpenFile(g_sdCard, AUTO_CLOSE_PATH, FsOpenMode_Read, &file)))
+        return true;
+    char value = 0;
+    u64 bytesRead = 0;
+    const Result rc = fsFileRead(&file, 0, &value, 1, FsReadOption_None, &bytesRead);
+    fsFileClose(&file);
+    return R_FAILED(rc) || bytesRead == 0 || value != '0';
+}
+
+static void CloseIdleRoom(void)
+{
+    const u64 now = svcGetSystemTick();
+    const u64 since = atomic_load(&g_idleSince);
+    if (!since || !atomic_load(&g_enabled) || PunchWake_IsTemporarilySuspended() || Viewers_Busy() ||
+        Viewers_NroFrontBlocking())
+    {
+        atomic_store(&g_idleSince, now);
+        return;
+    }
+    if (armTicksToNs(now - since) < IDLE_CLOSE_NS)
+        return;
+    if (!AutoCloseWanted())
+    {
+        atomic_store(&g_idleSince, now); // looks again in five minutes
+        return;
+    }
+    PunchWake_SetEnabled(false);
+    NetworkSupportLine("room closed: nobody connected for 5 minutes");
+}
+
 static void PunchWakeThread(void *arg)
 {
     (void)arg;
@@ -618,6 +659,7 @@ static void PunchWakeThread(void *arg)
     u32 failedCheckIns = 0;
     while (true)
     {
+        CloseIdleRoom();
         if (PunchWake_IsTemporarilySuspended())
         {
             g_haveSession = false;
@@ -678,6 +720,7 @@ static void PunchWakeThread(void *arg)
             for (u32 waited = 0; waited < interval; waited += POLL_MS)
             {
                 svcSleepThread(POLL_MS * 1000000ULL);
+                CloseIdleRoom();
                 if (PunchWake_IsTemporarilySuspended() || atomic_load(&g_serverChanged) ||
                     atomic_load(&g_forceNewNextRegister))
                     break;
@@ -727,6 +770,7 @@ static void PunchWakeThread(void *arg)
         for (u32 waited = 0; waited < REFRESH_INTERVAL_MS; waited += POLL_MS)
         {
             svcSleepThread(POLL_MS * 1000000ULL);
+            CloseIdleRoom();
             if (PunchWake_IsTemporarilySuspended() || atomic_load(&g_forceNewNextRegister) ||
                 !atomic_load(&g_enabled) || atomic_load(&g_serverChanged))
                 break;
@@ -895,6 +939,7 @@ void PunchWake_GetSnapshot(HostingSnapshot *out)
 
 void PunchWake_SetEnabled(bool enabled)
 {
+    atomic_store(&g_idleSince, 0);
     atomic_store(&g_enabled, enabled);
     if (!g_sdCard)
         return;

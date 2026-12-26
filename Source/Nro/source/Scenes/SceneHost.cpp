@@ -337,6 +337,42 @@ void WritePersistedHostingEnabledToSd(bool enabled)
     }
 }
 
+// Whether an open room that nobody uses closes by itself. The module reads this file when the five minutes are over;
+// absent = it closes. Kept here so that the page does not read the SD card every frame.
+const std::string AutoClosePath = std::string(SDMC) + "/config/nxremoteplay/auto_close.txt";
+int g_autoClose = -1;
+bool AutoClose()
+{
+    if (g_autoClose < 0)
+        try
+        {
+            g_autoClose = 1;
+            if (fs::Exists(AutoClosePath))
+            {
+                const auto bytes = fs::OpenFile(AutoClosePath);
+                g_autoClose = bytes.empty() || bytes[0] != '0';
+            }
+        }
+        catch (...)
+        {
+        }
+    return g_autoClose != 0;
+}
+bool SetAutoClose(bool on)
+{
+    try
+    {
+        fs::CreateDir(SDMC "/config/nxremoteplay/");
+        fs::WriteFile(AutoClosePath, {static_cast<u8>(on ? '1' : '0')});
+    }
+    catch (...)
+    {
+        return false;
+    }
+    g_autoClose = on;
+    return true;
+}
+
 // Shared server file: /config/nxremoteplay/server.txt is the ONE source of truth for the server that the
 // sysmodule AND this NRO use. The NRO is the only writer; the sysmodule re-reads the file every cycle and applies it,
 // and the NRO applies the same file to its own connections (RendezvousClient::LoadServerConfig). Parsing and
@@ -743,7 +779,7 @@ void RenderHome()
         if (zone.ring)
             Foco(x, 530, 378, 92);
         if (zone.pressed)
-            i == 0 ? Ir(Page::Host, "sala") : i == 1 ? Ir(Page::Trusted, "equipo0") : Ir(Page::Settings, update ? "fila4" : "fila0");
+            i == 0 ? Ir(Page::Host, "sala") : i == 1 ? Ir(Page::Trusted, "equipo0") : Ir(Page::Settings, update ? "fila5" : "fila0");
     }
     Pie(L("Abrir", "Open"));
 }
@@ -962,7 +998,9 @@ void RenderHost()
     else if (open && g_sala.now.state == HostingState_Error)
         note = L("No hay servidor: por ahora el código solo sirve en tu red.", "No server: for now the code only works on your network."), noteColor = Dorado;
     else if (open)
-        note = L("Quien tenga el código puede controlar tu consola.", "Whoever has the code can control your console."), noteColor = Dorado;
+        note = AutoClose() ? L("Quien tenga el código controla tu consola. Tras 5 minutos sin nadie, se cierra sola.", "Whoever has the code controls your console. It closes after 5 minutes with nobody in.")
+                           : L("Quien tenga el código controla tu consola. Queda abierta hasta que la cierres.", "Whoever has the code controls your console. It stays open until you close it."),
+        noteColor = Dorado;
     else if (failed)
         note = Tr(g_sala.now.errorMessage), noteColor = Rojo;
     Linea(note, 90, 316, 16, 720, noteColor);
@@ -1154,7 +1192,7 @@ void RenderTrusted()
     Pie(count > 0 ? L("Quitar", "Remove") : L("Elegir", "Select"));
 }
 
-// ---- Ajustes: five subjects on the left, the chosen one on the right ----
+// ---- Ajustes: six subjects on the left, the chosen one on the right ----
 int g_tema = 0;
 void Titulo(const char *title, const char *first, const char *second, const char *picture, float px, float py)
 {
@@ -1271,6 +1309,7 @@ void RenderSettings()
         const char *panel; // the control of the right side that A goes to
     } subjects[] = {
         {L("Tu nombre", "Your name"), name.empty() ? L("Sin nombre", "No name") : name, "tnombre"},
+        {L("Cierre automático", "Automatic closing"), AutoClose() ? L("A los 5 minutos sin nadie", "After 5 minutes with nobody in") : L("Apagado", "Off"), "tcierre"},
         {L("Servidor", "Server"), usual ? L("El de siempre", "The usual one") : g_serverDisplay, "tservidor"},
         {L("Parches del sistema", "System patches"), systemPatchFileCount > 0 ? L("Instalados", "Installed") : L("Sin instalar", "Not installed"), ""},
         {L("Registros", "Logs"), L("Para pedir ayuda", "To ask for help"), "tregistro"},
@@ -1281,12 +1320,12 @@ void RenderSettings()
     const bool lockRows = vertical && wasInPanel, lockPanel = vertical && !wasInPanel;
     bool rowFocused = false;
     ImGui::PushItemFlag(ImGuiItemFlags_NoNav, lockRows);
-    for (int i = 0; i < 5; ++i)
+    for (int i = 0; i < 6; ++i)
     {
-        const float y = 92 + i * 108.f;
+        const float y = 92 + i * 90.f;
         const std::string row = "fila" + std::to_string(i);
-        const Zona zone = Fila(row.c_str(), subjects[i].title, subjects[i].detail, 56, y, 520, 98, 430, Blanco, g_tema == i);
-        Flecha(550, y + 49, g_tema == i ? Lima : Gris);
+        const Zona zone = Fila(row.c_str(), subjects[i].title, subjects[i].detail, 56, y, 520, 80, 430, Blanco, g_tema == i);
+        Flecha(550, y + 40, g_tema == i ? Lima : Gris);
         if (zone.ring)
         {
             rowFocused = true;
@@ -1323,8 +1362,25 @@ void RenderSettings()
             EditNickname();
     }
     else if (g_tema == 1)
-        TemaServidor();
+    {
+        static bool failed = false;
+        const bool on = AutoClose();
+        Titulo(L("CIERRE", "CLOSING"), L("Para que tu sala no quede", "So that your room isn't"), L("abierta si te olvidas.", "left open by mistake."), "consola_sala", 930, 120);
+        const Zona toggle = Campo("tcierre", L("Cerrar la sala sola", "Close the room by itself"),
+                                  on ? L("A los 5 minutos sin nadie conectado", "After 5 minutes with nobody in") : L("Apagado: queda abierta hasta que la cierres", "Off: it stays open until you close it"), 330, on ? Celeste : Gris);
+        Interruptor(1120, 355, on);
+        if (toggle.pressed)
+            failed = !SetAutoClose(!on);
+        Parrafo(on ? L("Una vez cerrada, nadie puede entrar hasta que la abras otra vez. Si piensas jugar desde lejos más tarde, apágalo.",
+                       "Once closed, nobody can join until you open it again. If you plan to play from far away later, turn this off.")
+                   : L("Quien tenga el código puede entrar a cualquier hora. Ciérrala tú cuando termines.",
+                       "Whoever has the code can join at any time. Close it yourself when you're done."), 630, 452, 16, 560, Gris);
+        if (failed)
+            Linea(L("No se pudo guardar en la SD.", "Could not save to the SD card."), 910, 602, 15, 592, Rojo, 1);
+    }
     else if (g_tema == 2)
+        TemaServidor();
+    else if (g_tema == 3)
     {
         Titulo(L("PARCHES", "PATCHES"), L("Dejan transmitir los juegos", "They let you stream games"), L("que normalmente no se pueden.", "that normally can't be."), "consola_sala", 930, 120);
         Caja(614, 330, 592, 82, 16, Hex(0x050407, .62f), Hex(0xFFFFFF, .1f));
@@ -1333,7 +1389,7 @@ void RenderSettings()
         Parrafo(L("Vienen con OQB Remote Play y funcionan después de reiniciar. Con unos pocos juegos pueden dar error: para apagarlos, borra los archivos de esa carpeta.",
                   "They come with OQB Remote Play and work after a restart. A few games may crash with them: to turn them off, delete the files in that folder."), 630, 452, 16, 560, Gris);
     }
-    else if (g_tema == 3)
+    else if (g_tema == 4)
     {
         Titulo(L("REGISTROS", "LOGS"), L("Un archivo para que podamos", "One file that helps us"), L("ver qué falló.", "see what went wrong."), "control_libre", 1010, 130);
         Caja(614, 330, 592, 82, 16, Hex(0x050407, .62f), Hex(0xFFFFFF, .1f));

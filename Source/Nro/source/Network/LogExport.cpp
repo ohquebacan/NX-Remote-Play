@@ -140,6 +140,9 @@ bool Create(std::string &summary)
     Section(out, "Hosting switch (hosting_enabled.txt)");
     if (CopyTail(out, std::string(ConfigDir) + "hosting_enabled.txt", 256) < 0)
         fprintf(out, "(none: hosting is on)\n");
+    Section(out, "Closing an empty room (auto_close.txt)");
+    if (CopyTail(out, std::string(ConfigDir) + "auto_close.txt", 256) < 0)
+        fprintf(out, "(none: it closes after 5 minutes)\n");
 
     const bool ok = fflush(out) == 0 && ferror(out) == 0;
     fclose(out);
