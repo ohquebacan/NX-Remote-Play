@@ -18,7 +18,14 @@ extern float WRatio;
 extern float HRatio;
 
 void SmallFont();
-ImFont *BoldTypeface();
+// Text, big titles and pixel letters. Fuente gives the smallest one loaded that is at least `size` tall.
+enum class Letra
+{
+    Texto,
+    Titulo,
+    Pixel
+};
+ImFont *Fuente(Letra face, float size);
 void PopFont();
 
 bool Init();

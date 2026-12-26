@@ -15,7 +15,7 @@
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
-        android:label="NX Remote Play"
+        android:label="OQB Remote Play"
         android:theme="@style/Theme.RemoteLink">
         <!-- Landscape Compose UI. configChanges
              keeps the punched socket / decoder alive across rotation and multi-window changes. -->

@@ -22,7 +22,9 @@ void StreamLoop(int s, const uint8_t response[72], const sockaddr_in &server, bo
 {
     // No extra Switch network worker: bounded nonblocking reads keep partial TCP
     // audio, UDP recovery and cancellation serviced by this same loop.
-    SetTimeouts(s, 250);
+    const bool direct = s == SocketTunel;
+    if (!direct)
+        SetTimeouts(s, 250);
     uint32_t frames = 0, audioPackets = 0;
     uint64_t lastVideo = 0, lastAny = NowUs(), nextLog = lastAny + 5000000;
     uint64_t maxGap = 0;
@@ -64,7 +66,8 @@ void StreamLoop(int s, const uint8_t response[72], const sockaddr_in &server, bo
             }
             Log("NXRP N001: host selected TCP video fallback");
             udp.Stop();
-            close(udpSocket);
+            if (udpSocket >= 0)
+                close(udpSocket);
             udpSocket = -1;
         }
         if (fromUdp && !firstUdp)
@@ -87,7 +90,19 @@ void StreamLoop(int s, const uint8_t response[72], const sockaddr_in &server, bo
     };
     sockaddr_in peer{};
     socklen_t peerSize = sizeof(peer);
-    if (getpeername(s, (sockaddr *)&peer, &peerSize) == 0 && feedback && (response[15] & 0x80))
+    UdpEndpoint inside{}; // the one address the video session knows when it travels inside the tunnel
+    if (direct && feedback && (response[15] & 0x80))
+    {
+        udp.Start(
+            response, {htonl(INADDR_LOOPBACK), 0}, {}, false, NowUs(),
+            [&](const uint8_t *p, size_t n, UdpEndpoint e) {
+                inside = e;
+                g_tunel->MandaDatagrama(p, n);
+            },
+            [&](const uint8_t *p, size_t n) { wire(p, n, true); });
+        Log(udp.Active() ? "NXRP N001: UDP media offered through the tunnel" : "NXRP N001: UDP initialization failed; awaiting host TCP fallback");
+    }
+    else if (!direct && getpeername(s, (sockaddr *)&peer, &peerSize) == 0 && feedback && (response[15] & 0x80))
     {
         udpSocket = socket(AF_INET, SOCK_DGRAM, 0);
         if (udpSocket >= 0)
@@ -129,11 +144,32 @@ void StreamLoop(int s, const uint8_t response[72], const sockaddr_in &server, bo
             udp.RequestKeyframe(now);
         fd_set reads;
         FD_ZERO(&reads);
-        FD_SET(s, &reads);
+        if (direct)
+        {
+            // The tunnel waits for its own packets; what it brings is handled below just like a socket's.
+            const bool open = g_tunel->Bombea(2, [&](const uint8_t *p, size_t n) { udp.Push(p, n, inside, NowUs()); });
+            uint8_t chunk[16384];
+            for (long n; !protocolError && (n = g_tunel->Lee(chunk, sizeof(chunk))) > 0;)
+            {
+                lastAny = NowUs();
+                if (!tcp.Feed(chunk, size_t(n), [&](const uint8_t *p, size_t count) { wire(p, count, false); }))
+                {
+                    Log("Video: malformed packet; closing session");
+                    protocolError = true;
+                }
+            }
+            if (!open)
+            {
+                Log("Direct: the other side closed the connection or went silent");
+                break;
+            }
+        }
+        else
+            FD_SET(s, &reads);
         if (udpSocket >= 0)
             FD_SET(udpSocket, &reads);
         timeval timeout{0, 2000};
-        const int ready = select(std::max(s, udpSocket) + 1, &reads, nullptr, nullptr, &timeout);
+        const int ready = direct ? 0 : select(std::max(s, udpSocket) + 1, &reads, nullptr, nullptr, &timeout);
         if (ready < 0)
         {
             if (errno == EINTR)
@@ -160,7 +196,7 @@ void StreamLoop(int s, const uint8_t response[72], const sockaddr_in &server, bo
                     udp.Push(dg, size_t(n), Endpoint(from), NowUs());
             }
         }
-        if (FD_ISSET(s, &reads))
+        if (!direct && FD_ISSET(s, &reads))
         {
             for (unsigned budget = 0; budget < 8 && !Cancelled(); ++budget)
             {

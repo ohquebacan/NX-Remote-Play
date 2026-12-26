@@ -252,7 +252,7 @@ internal fun SettingsScreen(serverOnline: Boolean?, onBack: () -> Unit) {
                         Modifier.size(width = 56f.cv, height = 44f.cv))
                     Spacer(Modifier.width(14f.cv))
                     Text(
-                        "NX Remote Play",
+                        "OQB Remote Play",
                         color = RemoteLinkColors.TextPrimary,
                         fontFamily = Baloo2,
                         fontWeight = FontWeight.ExtraBold,

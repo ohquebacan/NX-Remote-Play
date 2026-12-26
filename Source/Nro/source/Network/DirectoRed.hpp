@@ -1,0 +1,40 @@
+#pragma once
+#include "Directo.hpp"
+
+// The public networks that pass the sealed letters (RedPublica.cs): MQTT and Nostr over secure WebSockets, all of them driven by one thread.
+namespace Network::Directo
+{
+int64_t AhoraUs();
+int Azar(void *, unsigned char *b, size_t n);
+std::string Hex(const uint8_t *p, size_t n);
+std::string Base64(const uint8_t *p, size_t n);
+bool DeBase64(const std::string &s, Bytes &b);
+
+struct Llegada
+{
+    std::string red;
+    Bytes carta;
+};
+class Red;
+class Redes
+{
+  public:
+    Redes(const std::string &buzon, Registro log);
+    ~Redes();
+    // Waits up to `ms` for any network (or for `otro`, a socket of the caller) and moves every one of them on.
+    void Paso(int ms, int otro);
+    size_t Abiertas() const;
+    void Publica(const Bytes &carta);
+    std::vector<Llegada> Llegadas();
+    // The time according to those networks: a console's clock may be far off, and both they and the other side refuse old letters.
+    int64_t Hora() const;
+
+  private:
+    std::string buzon;
+    Registro log;
+    std::vector<std::unique_ptr<Red>> redes;
+    int64_t desde;
+    std::string evento; // the letter as Nostr wants it, signed once
+    Bytes firmada;
+};
+} // namespace Network::Directo

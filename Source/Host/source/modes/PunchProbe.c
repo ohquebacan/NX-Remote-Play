@@ -1036,6 +1036,7 @@ bool PunchProbe_GetRelayConfig(char *outHost, size_t hostSize, u16 *outPort, cha
 // ---------------------------------------------------------------------------------------------
 #define LAN_UDP_PORT 9913
 #define LAN_TCP_PORT 9914
+#define LAN_SAME_QUESTION_S 3ULL
 #define LAN_SOCK_MAX_AGE_S 60 // rebuild the idle discovery socket at least this often
 
 static void LanToHex(const u8 *in, size_t n, char *out)
@@ -1085,20 +1086,20 @@ static int LanListen(u16 port)
     return s;
 }
 
-// Challenge/response, then hands the authenticated socket to the normal NxRemotePlay stream.
-static void LanAuthAndStream(Viewer *v, int conn)
+// Challenge/response with the room's password; true once the other end was told OK.
+static bool LanAuth(int conn, int timeoutMs)
 {
     char hostNonce[17];
     LanNonce(hostNonce);
     char msg[64];
     int n = npf_snprintf(msg, sizeof(msg), "NXLAN1 CHALLENGE %s\n", hostNonce);
     if (n <= 0 || !SocketSendControlAll(conn, msg, (u32)n))
-        return;
+        return false;
 
     char line[160];
-    if (!ReadLine(conn, line, sizeof(line), 5000))
+    if (!ReadLine(conn, line, sizeof(line), timeoutMs))
     {
-        return;
+        return false;
     }
 
     // "NXLAN1 AUTH <clientNonce:16> <hash:64>"
@@ -1106,7 +1107,7 @@ static void LanAuthAndStream(Viewer *v, int conn)
     if (strncmp(line, "NXLAN1 AUTH ", 12) != 0 || strlen(line) != 12 + 16 + 1 + 64 || line[12 + 16] != ' ')
     {
         SocketSendControlAll(conn, "NXLAN1 DENIED\n", 14);
-        return;
+        return false;
     }
     memcpy(clientNonce, line + 12, 16);
     memcpy(hash, line + 12 + 17, 64);
@@ -1125,12 +1126,28 @@ static void LanAuthAndStream(Viewer *v, int conn)
     if (diff != 0)
     {
         SocketSendControlAll(conn, "NXLAN1 DENIED\n", 14);
-        return;
+        return false;
     }
 
-    if (!SocketSendControlAll(conn, "NXLAN1 OK\n", 10))
-        return;
-    StreamVideoOverPunchedSocket(v, conn);
+    return SocketSendControlAll(conn, "NXLAN1 OK\n", 10);
+}
+
+// Hands the authenticated socket to the normal NxRemotePlay stream.
+static void LanAuthAndStream(Viewer *v, int conn)
+{
+    if (LanAuth(conn, 5000))
+        StreamVideoOverPunchedSocket(v, conn);
+}
+
+// A control place (Viewers.h) joins on this loop's own thread and needs none afterwards. Nothing follows the OK but its input.
+static bool LanJoinControl(Viewer *v, int conn)
+{
+    if (Viewers_ControlRefused(conn))
+    {
+        SocketSendControlAll(conn, "NXLAN1 DENIED\n", 14);
+        return false;
+    }
+    return LanAuth(conn, 2000) && Viewers_AttachControl(v, conn);
 }
 
 static int g_lanConn[VIEWER_MAX];
@@ -1160,6 +1177,8 @@ static void LanHostThread(void *arg)
     u64 sockBornTick = lastTick;
     u64 lastBeatTick = lastTick;
     long curIP = 0;
+    struct sockaddr_in servedTo = {0}; // who asked for the last connection that arrived
+    u64 servedTick = 0;
 
     while (true)
     {
@@ -1234,19 +1253,27 @@ static void LanHostThread(void *arg)
 
         // "NXLAN1 DISCOVER <id>" - only answer for OUR id, while hosting is on (identity set)
         // and nothing else (a server punch / another LAN session) is in progress.
-        if (strncmp(buf, "NXLAN1 DISCOVER ", 16) != 0)
+        // "NXLAN1 CONTROL <id>" asks the same for a control place; a console that does not know it stays silent.
+        const bool control = strncmp(buf, "NXLAN1 CONTROL ", 15) == 0;
+        if (!control && strncmp(buf, "NXLAN1 DISCOVER ", 16) != 0)
+            continue;
+        // A client asks on every broadcast address at once, so copies of the question that already got it in are still queued here. They
+        // must not take a second place (and this loop) until the wait for a connection that never comes runs out.
+        if (from.sin_addr.s_addr == servedTo.sin_addr.s_addr && from.sin_port == servedTo.sin_port &&
+            nowTick - servedTick < LAN_SAME_QUESTION_S * tickHz)
             continue;
         if (PunchWake_IsTemporarilySuspended())
             continue;
-        const char *id = buf + 16;
+        const char *id = buf + (control ? 15 : 16);
         if (g_id[0] == 0 || strcmp(id, g_id) != 0)
         {
             // Diagnostic : a DISCOVER that arrives but is ignored used to be invisible.
             continue;
         }
         //  (multi-viewer): a LAN client takes a viewer place instead of the single "probe in progress" flag.
-        Viewer *viewer = Viewers_Reserve(ViewerKind_Lan);
-        if (!viewer && Viewers_Count() >= Viewers_Max() && atomic_load(&g_punchWaiting))
+        const bool served = !control || Viewers_ControlReady();
+        Viewer *viewer = served ? Viewers_Reserve(ViewerKind_Lan) : NULL;
+        if (served && !viewer && Viewers_Count() >= Viewers_Max() && atomic_load(&g_punchWaiting))
         {
             // every place is taken and one of them is only a server punch still WAITING for a connector
             // that may never come. A LAN client is here right now, so cancel that wait and take over (up to ~2.5 s for
@@ -1281,7 +1308,7 @@ static void LanHostThread(void *arg)
 
         int conn = SOCKET_INVALID;
         struct sockaddr_in peer = {0};
-        for (int i = 0; i < 80 && conn == SOCKET_INVALID; i++) // ~8 s
+        for (int i = 0; i < (control ? 20 : 80) && conn == SOCKET_INVALID; i++) // ~8 s
         {
             socklen_t peerLen = sizeof(peer);
             if (SocketTcpAccept(listener, &conn, (struct sockaddr *)&peer, &peerLen) == SocketAcceptError_OK)
@@ -1290,6 +1317,11 @@ static void LanHostThread(void *arg)
             svcSleepThread(100ULL * 1000 * 1000);
         }
         SocketClose(&listener); // release the socket right away (budget)
+        if (conn != SOCKET_INVALID)
+        {
+            servedTo = from;
+            servedTick = svcGetSystemTick();
+        }
 
         if (conn == SOCKET_INVALID)
         {
@@ -1299,6 +1331,14 @@ static void LanHostThread(void *arg)
         {
             SocketClose(&conn);
             Viewers_Release(viewer);
+        }
+        else if (control)
+        {
+            if (!LanJoinControl(viewer, conn))
+            {
+                SocketClose(&conn);
+                Viewers_Release(viewer);
+            }
         }
         else
         {

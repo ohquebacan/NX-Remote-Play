@@ -106,11 +106,17 @@ namespace NxRemotePlay.Client.Core
         // (older settings): derived from LastRelayServer. See ServerAddress.
         public bool? UseDefaultServer = null;
         public string CustomServer = "";
+        // Two apps with the same code find each other through public networks (Directo/), so a room works without any server of ours.
+        public bool DirectConnection = true;
+        // Which public networks, separated by commas ("nostr+wss://...", "mqtt+wss://..."). Empty = the ones the app knows.
+        public string DirectNetworks = "";
         public string LastRelayId = "";
         public string LastRelayPassword = "";
         public List<FavoriteConsole> Favorites = new();
         public bool DesktopAutoUsb = true;
         public bool DesktopGamepad = true;
+        // The keyboard plays until a controller is played with (Sources/KeyboardPad.cs).
+        public bool DesktopKeyboard = true;
         public bool DesktopBrowserSharing = true;
         public int DesktopBrowserPort = 8443;
         public bool DesktopBrowserPublicSharing = true;

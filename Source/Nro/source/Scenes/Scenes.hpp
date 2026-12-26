@@ -26,4 +26,6 @@ void FatalError(std::string_view message, std::string_view secondline);
 void SetNextScene(Scene s);
 
 void RequestExit();
+// true when another app opened this one and leaving goes back to it.
+bool HasReturn();
 } // namespace app

@@ -41,7 +41,7 @@ async function exportLogs() {
   const file = new File([text], name, { type: 'text/plain' });
   try {
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      await navigator.share({ files: [file], title: 'NX Remote Play log' });
+      await navigator.share({ files: [file], title: 'OQB Remote Play log' });
       nxLog('log shared');
       return;
     }
@@ -143,12 +143,18 @@ if (linkSession && /^[A-Za-z0-9]{5}$/.test(linkSession))
 // A session link from the desktop app carries the session's token in the URL fragment (never sent to a server in a request line, not in
 // Referer, removed from the address bar at once). It replaces the password for this join; it stays valid until the host's USB session ends.
 let linkToken = (/^#t=([0-9A-Fa-f]{64})$/.exec(location.hash) || [])[1] || null;
+// The published copy of the page gets the ID and password there instead (it has no computer to ask).
+const linkCodes = typeof Directo !== 'undefined' && /^#s=([A-Z0-9]{5})([A-Z0-9]{5})$/i.exec(location.hash);
 if (location.hash) {
   try {
     history.replaceState(null, '', location.pathname + location.search);
   } catch {}
 }
 if (linkToken) el('password').required = false;
+if (linkCodes) {
+  el('sessionId').value = linkCodes[1].toUpperCase();
+  el('password').value = linkCodes[2].toUpperCase();
+}
 let pc = null,
   ws = null,
   epoch = 0,
@@ -599,6 +605,7 @@ function status(text, detail = '') {
 const codeErrors = new Set([
   'Enter the five-character ID and password.',
   'No active bridge is available with that ID and password. Check the host and Switch connection.',
+  'No room answered. Check the ID and password, and that OQB Remote Play is open on the computer.',
 ]);
 function joinStatus(text) {
   const busy = text === 'Connecting…',
@@ -723,6 +730,10 @@ function clear() {
   el('video').muted = true;
   soundLabel();
 }
+// Joined with the code: no server tells the computer that this page left.
+function sayBye() {
+  if (typeof Directo !== 'undefined' && homeChannel?.readyState === 'open') homeChannel.send('bye');
+}
 function signal(type, payload) {
   if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ session: '', type, payload }));
 }
@@ -764,8 +775,15 @@ async function deviceKeyPair() {
   return pair;
 }
 const toHex = (bytes) => Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, '0')).join('');
+// Without a nickname the host lists the kind of device. An iPad's Safari says it is a Mac, but only the iPad has a touch screen.
+function deviceKind() {
+  const agent = navigator.userAgent;
+  if (/iPhone|iPod/.test(agent)) return 'iPhone';
+  if (/iPad/.test(agent) || (/Macintosh/.test(agent) && navigator.maxTouchPoints > 1)) return 'iPad';
+  return (/Android|Windows|Macintosh|Linux/.exec(agent) || [''])[0].replace('Macintosh', 'Mac').replace('Windows', 'PC');
+}
 async function answerKeyOffer(channel, challengeHex) {
-  const name = cleanNickname(el('nickname').value);
+  const name = cleanNickname(el('nickname').value) || deviceKind();
   if (name && channel.readyState === 'open') channel.send('n1,' + name);
   if (!window.isSecureContext || !crypto.subtle || !window.indexedDB || !/^[0-9a-f]{32}$/.test(challengeHex)) return;
   try {
@@ -781,6 +799,11 @@ async function answerKeyOffer(channel, challengeHex) {
 }
 function receiveHome(event) {
   if (typeof event.data === 'string') {
+    if (event.data === 'bye' && event.target === homeChannel) {
+      clear();
+      status('Connection ended.');
+      return;
+    }
     if (event.data.startsWith('k1,')) {
       void answerKeyOffer(event.target, event.data.slice(3));
       return;
@@ -873,6 +896,119 @@ el('video').addEventListener('playing', () => {
     connectedStatus();
   }
 });
+// One WebRTC connection as the stream needs it: picture, sound, HOME pictures and input. Joining with the code makes several and
+// uses the first that gets through, so nothing here touches the page until useConnection().
+function newConnection(config, current, note) {
+  const connection = new RTCPeerConnection(config),
+    unit = { connection, tracks: [] };
+  connection.oniceconnectionstatechange = () => {
+    if (current === epoch && (!pc || connection === pc)) {
+      note.state = connection.iceConnectionState;
+      nxLog('ice: ' + note.state);
+    }
+  };
+  const video = connection.addTransceiver('video', { direction: 'recvonly' }),
+    audio = connection.addTransceiver('audio', { direction: 'recvonly' });
+  if (video.setCodecPreferences) {
+    const formats = RTCRtpReceiver.getCapabilities('video').codecs.filter(
+      (codec) => codec.mimeType.toLowerCase() === 'video/h264',
+    );
+    if (formats.length) video.setCodecPreferences(formats);
+  }
+  if (audio.setCodecPreferences) {
+    const formats = RTCRtpReceiver.getCapabilities('audio').codecs.filter(
+      (codec) => codec.mimeType.toLowerCase() === 'audio/opus',
+    );
+    if (formats.length) audio.setCodecPreferences(formats);
+  }
+  const home = connection.createDataChannel('home', { ordered: true, maxRetransmits: 0 });
+  home.binaryType = 'arraybuffer';
+  home.onmessage = receiveHome;
+  const input = connection.createDataChannel('input', { ordered: false, maxRetransmits: 0 });
+  input.binaryType = 'arraybuffer';
+  input.onmessage = (event) => {
+    if (current === epoch && connection === pc) receiveControlNotification(event.data);
+  };
+  input.onclose = () => {
+    if (current === epoch && connection === pc) {
+      grant = 0n;
+      releaseControls();
+      el('controls').hidden = true;
+    }
+  };
+  connection.ontrack = (event) => {
+    if (current !== epoch) return;
+    // Ask the browser for the smallest video receive buffer; the readout shows what it actually uses.
+    if (event.track.kind === 'video' && event.receiver) {
+      try {
+        event.receiver.jitterBufferTarget = 0;
+      } catch {
+        try {
+          event.receiver.playoutDelayHint = 0;
+        } catch {}
+      }
+    }
+    unit.tracks.push(event.track);
+    if (connection === pc) showTrack(event.track);
+  };
+  unit.home = home;
+  unit.input = input;
+  return unit;
+}
+function showTrack(track) {
+  const stream = el('video').srcObject || new MediaStream();
+  stream.addTrack(track);
+  el('video').srcObject = stream;
+  el('video')
+    .play()
+    .catch(() => {});
+}
+function useConnection(unit, current = epoch, note = null) {
+  const connection = unit.connection;
+  pc = connection;
+  homeChannel = unit.home;
+  input = unit.input;
+  unit.tracks.forEach(showTrack);
+  const changed = () => {
+    if (current !== epoch || connection !== pc) return;
+    nxLog('connection: ' + connection.connectionState);
+    if (connection.connectionState === 'connected') {
+      startStats(connection);
+      el('join').hidden = true;
+      el('player').hidden = false;
+      el('password').value = '';
+      setState('Connecting', false);
+      status('Connected • Waiting for video');
+    }
+    if (['failed', 'closed'].includes(connection.connectionState)) {
+      clear();
+      status('Connection ended. You can reconnect.', pathNote(note));
+    }
+  };
+  connection.onconnectionstatechange = changed;
+  if (connection.connectionState === 'connected') changed();
+}
+// Without a server: the published copy of the page (directo.js) finds the computer with the code alone.
+async function joinDirect(id, password, current) {
+  const note = { state: '', local: new Set(), remote: new Set() };
+  try {
+    await Directo.conecta({
+      id,
+      clave: password,
+      crea: (config) => newConnection(config, current, note),
+      gana: (unit) => {
+        if (current === epoch) useConnection(unit, current, note);
+        else unit.connection.close();
+      },
+      sigue: () => current === epoch,
+      anota: nxLog,
+    });
+  } catch (error) {
+    if (current !== epoch) return;
+    clear();
+    status(error.message || 'Connection failed.', pathNote(note));
+  }
+}
 el('joinForm').addEventListener('submit', async (event) => {
   event.preventDefault();
   clear();
@@ -887,6 +1023,7 @@ el('joinForm').addEventListener('submit', async (event) => {
   try {
     if (!/^[A-Z0-9]{5}$/.test(id) || (!token && !/^[A-Z0-9]{5}$/.test(password)))
       throw new Error('Enter the five-character ID and password.');
+    if (typeof Directo !== 'undefined') return await joinDirect(id, password, current);
     const response = await fetch('/v1/rtc/session', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -921,64 +1058,10 @@ el('joinForm').addEventListener('submit', async (event) => {
       )
         throw new Error('Only direct connection discovery is supported.');
     }
-    pc = new RTCPeerConnection({ iceServers: ticket.iceServers || [], iceTransportPolicy: 'all' });
-    const connection = pc;
     const note = { state: '', local: new Set(), remote: new Set() };
-    connection.oniceconnectionstatechange = () => {
-      if (current === epoch) {
-        note.state = connection.iceConnectionState;
-        nxLog('ice: ' + note.state);
-      }
-    };
-    const video = connection.addTransceiver('video', { direction: 'recvonly' }),
-      audio = connection.addTransceiver('audio', { direction: 'recvonly' });
-    if (video.setCodecPreferences) {
-      const formats = RTCRtpReceiver.getCapabilities('video').codecs.filter(
-        (codec) => codec.mimeType.toLowerCase() === 'video/h264',
-      );
-      if (formats.length) video.setCodecPreferences(formats);
-    }
-    if (audio.setCodecPreferences) {
-      const formats = RTCRtpReceiver.getCapabilities('audio').codecs.filter(
-        (codec) => codec.mimeType.toLowerCase() === 'audio/opus',
-      );
-      if (formats.length) audio.setCodecPreferences(formats);
-    }
-    const home = connection.createDataChannel('home', { ordered: true, maxRetransmits: 0 });
-    home.binaryType = 'arraybuffer';
-    home.onmessage = receiveHome;
-    homeChannel = home;
-    input = connection.createDataChannel('input', { ordered: false, maxRetransmits: 0 });
-    input.binaryType = 'arraybuffer';
-    input.onmessage = (event) => {
-      if (current === epoch) receiveControlNotification(event.data);
-    };
-    input.onclose = () => {
-      if (current === epoch) {
-        grant = 0n;
-        releaseControls();
-        el('controls').hidden = true;
-      }
-    };
-    connection.ontrack = (event) => {
-      if (current !== epoch) return;
-      // Ask the browser for the smallest video receive buffer; the readout shows what it actually uses.
-      if (event.track.kind === 'video' && event.receiver) {
-        try {
-          event.receiver.jitterBufferTarget = 0;
-        } catch {
-          try {
-            event.receiver.playoutDelayHint = 0;
-          } catch {}
-        }
-      }
-      const stream = el('video').srcObject || new MediaStream();
-      stream.addTrack(event.track);
-      el('video').srcObject = stream;
-      el('video')
-        .play()
-        .catch(() => {});
-    };
+    const unit = newConnection({ iceServers: ticket.iceServers || [], iceTransportPolicy: 'all' }, current, note);
+    const connection = unit.connection;
+    useConnection(unit, current, note);
     let offerSent = false,
       outgoingCandidates = [];
     connection.onicecandidate = (event) => {
@@ -987,22 +1070,6 @@ el('joinForm').addEventListener('submit', async (event) => {
         const candidate = JSON.stringify(event.candidate.toJSON());
         if (offerSent) signal('candidate', candidate);
         else if (outgoingCandidates.length < 64) outgoingCandidates.push(candidate);
-      }
-    };
-    connection.onconnectionstatechange = () => {
-      if (current !== epoch) return;
-      nxLog('connection: ' + connection.connectionState);
-      if (connection.connectionState === 'connected') {
-        startStats(connection);
-        el('join').hidden = true;
-        el('player').hidden = false;
-        el('password').value = '';
-        setState('Connecting', false);
-        status('Connected • Waiting for video');
-      }
-      if (['failed', 'closed'].includes(connection.connectionState)) {
-        clear();
-        status('Connection ended. You can reconnect.', pathNote(note));
       }
     };
     ws = new WebSocket(
@@ -1065,7 +1132,7 @@ el('joinForm').addEventListener('submit', async (event) => {
       clear();
       // fetch reports a dead network as TypeError and the 7 s limit as TimeoutError, in the browser's own words.
       if (error.name === 'TimeoutError')
-        status('The computer did not answer. Check that Remote Play is open there.');
+        status('The computer did not answer. Check that OQB Remote Play is open there.');
       else if (error.name === 'TypeError')
         status('Could not reach the computer. Check your network.', ` (${error.message})`);
       else status(error.message || 'Connection failed.');
@@ -1083,6 +1150,7 @@ checkForUpdates();
 el('exportLogsJoin').addEventListener('click', exportLogs);
 el('disconnect').addEventListener('click', () => {
   signal('close', '');
+  sayBye();
   clear();
   status('Ready');
 });
@@ -1105,7 +1173,10 @@ function soundLabel() {
 }
 el('homeTile').addEventListener('click', tapHome);
 el('fullscreen').addEventListener('click', () => enterFullscreen());
-window.addEventListener('pagehide', clear);
+window.addEventListener('pagehide', () => {
+  sayBye();
+  clear();
+});
 
 // ---- full screen, install as an app, screen wake ----
 const standalone = () =>
@@ -1249,7 +1320,7 @@ for (const id of ['install', 'installJoin'])
 showInstall();
 // Chrome on Android wants a registered worker before it offers the install prompt; sw.js caches nothing. Needs a trusted HTTPS page.
 if ('serviceWorker' in navigator && window.isSecureContext)
-  navigator.serviceWorker.register('/sw.js').catch(() => {});
+  navigator.serviceWorker.register('sw.js').catch(() => {});
 // The screen stays on while the stream is open (Screen Wake Lock: iOS 16.4+, Chrome).
 let wakeLock = null;
 async function keepAwake() {
@@ -1673,5 +1744,5 @@ document.addEventListener(
 );
 applyUi();
 // Opened from a session link: join at once, no password.
-if (linkToken && el('sessionId').value)
+if ((linkToken || linkCodes) && el('sessionId').value)
   el('joinForm').dispatchEvent(new Event('submit', { cancelable: true }));

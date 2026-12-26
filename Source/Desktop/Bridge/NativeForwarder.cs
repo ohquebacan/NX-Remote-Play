@@ -58,6 +58,7 @@ internal sealed class NativeForwarder : IAsyncDisposable
         internal UdpmViewerPlace.Session? Udp;
         // This viewer's own rate and stream; null without per-viewer video.
         internal ViewerLink? Link;
+        internal ulong HasUntil;   // the kept picture was played to it up to this capture time (UltimaImagen)
         internal void Stop() { Cancel.Cancel(); Client.Dispose(); }
         public void Dispose() { Stop(); Queue.Dispose(); Udp?.Dispose(); Link?.Dispose(); Cancel.Dispose(); }
     }
@@ -121,12 +122,13 @@ internal sealed class NativeForwarder : IAsyncDisposable
         }
         catch (Exception) when (lifetime.IsCancellationRequested) { }
     }
-    internal Task AcceptPunched(TcpClient client)
+    // `origin`: who this viewer is when the connection itself comes from this computer (a direct tunnel); `remote`: it plays from another network.
+    internal Task AcceptPunched(TcpClient client, string? origin = null, bool remote = false)
     {
         lock (gate)
         {
             if (stopped || !pendingSlots.Wait(0)) { client.Dispose(); return Task.CompletedTask; }
-            var handling = Handle(client, punched: true); handlers.Add(handling);
+            var handling = Handle(client, punched: true, origin, remote); handlers.Add(handling);
             _ = handling.ContinueWith(task => { lock (gate) handlers.Remove(task); }, CancellationToken.None,
                 TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
             return handling;
@@ -135,7 +137,7 @@ internal sealed class NativeForwarder : IAsyncDisposable
     static string? Origin(TcpClient client) => (client.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString();
     static Task Line(Stream stream, string value, CancellationToken cancel) =>
         stream.WriteAsync(Encoding.ASCII.GetBytes(value + "\n"), cancel).AsTask();
-    async Task Handle(TcpClient client, bool punched = false)
+    async Task Handle(TcpClient client, bool punched = false, string? origin = null, bool remote = false)
     {
         Peer? peer = null;
         ViewerLease? lease = null;
@@ -180,7 +182,7 @@ internal sealed class NativeForwarder : IAsyncDisposable
             var response = new byte[72];
             BinaryPrimitives.WriteUInt32LittleEndian(response, handshake ? 6u : 2u);
             if (!handshake) { await stream.WriteAsync(response, setup.Token); return; }
-            lease ??= registry.TryAcquire("", Origin(client)) ?? throw new IOException("Remote viewer limit reached.");
+            lease ??= registry.TryAcquire("", origin ?? Origin(client)) ?? throw new IOException("Remote viewer limit reached.");
             BinaryPrimitives.WriteUInt32LittleEndian(response.AsSpan(ViewerName.AckOffset), ViewerName.Ack);
             BinaryPrimitives.WriteUInt32LittleEndian(response.AsSpan(DeviceKey.AckOffset), DeviceKey.Ack);
             lease.KeyChallenge.CopyTo(response, DeviceKey.ChallengeOffset);
@@ -201,7 +203,7 @@ internal sealed class NativeForwarder : IAsyncDisposable
             peer.Udp = udp; udp = null; // owned by the peer from here on
             if (video is not null)
             {
-                var link = peer.Link = video.Rates.Add("native", UdpmViewerPlace.IsPrivate(((IPEndPoint)client.Client.RemoteEndPoint!).Address));
+                var link = peer.Link = video.Rates.Add("native", !remote && UdpmViewerPlace.IsPrivate(((IPEndPoint)client.Client.RemoteEndPoint!).Address));
                 if (peer.Udp is { } place)
                 {
                     place.Delay = report => link.OnDelayReport(report.ExcessMinUs, report.ExcessMaxUs, report.Nacks);
@@ -221,6 +223,8 @@ internal sealed class NativeForwarder : IAsyncDisposable
             var sending = Send(peer, stream, video);
             var receiving = Monitor(peer, stream);
             var watching = WatchInput(peer);
+            var joined = peer;
+            if (peer.Video && Latest is { } latest) _ = latest.Play(gate, Environment.TickCount64, until => joined.HasUntil = until, joined.Queue.TryPublish, peer.Cancel.Token);
             await Task.WhenAny(sending, receiving, watching);
             peer.Stop();
             try { await Task.WhenAll(sending, receiving, watching); } catch (Exception) { }
@@ -444,6 +448,7 @@ internal sealed class NativeForwarder : IAsyncDisposable
     // Borrowed buffer: called synchronously on the capture reader after replay expansion.
     // Peers are stopped after the walk over `viewers`: Stop cancels the peer's token, which can run its Handle clean-up inline on
     // this thread, and that clean-up removes the peer from `viewers` (the lock is re-entrant), ending the walk with an exception.
+    internal UltimaImagen? Latest;
     internal void Publish(ReceivedPacket packet)
     {
         List<Peer>? stopping = null;
@@ -457,7 +462,7 @@ internal sealed class NativeForwarder : IAsyncDisposable
                 bool key = stream && ViewerTranscoder.IsKeyframe(packet.Buffer.Span);
                 foreach (var peer in viewers)
                 {
-                    if (packet.Header.IsVideo && !peer.Video || packet.Header.IsAudio && !peer.Audio) continue;
+                    if (packet.Header.IsVideo && !peer.Video || packet.Header.IsAudio && !peer.Audio || UltimaImagen.Repeated(packet.Header, peer.HasUntil)) continue;
                     if (stream && peer.Link is { } link && !link.Accept(0, key)) continue;
                     if (!peer.Queue.TryPublish(packet)) (stopping ??= new()).Add(peer);
                 }

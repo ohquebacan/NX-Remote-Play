@@ -77,7 +77,7 @@ int Sign(long long v)
 }
 
 constexpr const char *ApiHost = "api.github.com";
-constexpr const char *ApiUrl = "https://api.github.com/repos/ElectroTamp/NX-Remote-Play/releases?per_page=10";
+constexpr const char *ApiUrl = "https://api.github.com/repos/ohquebacan/NX-Remote-Play/releases?per_page=10";
 constexpr size_t MaxBody = 512 * 1024;
 
 size_t Collect(char *data, size_t size, size_t count, void *user)
@@ -88,6 +88,20 @@ size_t Collect(char *data, size_t size, size_t count, void *user)
         return 0;
     body->append(data, bytes);
     return bytes;
+}
+
+// The N of a tag's "+oqb.N"; 0 for a tag without it.
+int EditionOf(const std::string &tag)
+{
+    const size_t at = tag.rfind("+oqb.");
+    return at == std::string::npos ? 0 : std::atoi(tag.c_str() + at + 5);
+}
+
+// Version order first; with the same version, the higher edition of this fork is the newer one.
+bool IsNewer(const std::string &a, const std::string &b)
+{
+    const int order = Compare(a, b);
+    return order > 0 || (order == 0 && EditionOf(a) > EditionOf(b));
 }
 
 int Abort(void *, curl_off_t, curl_off_t, curl_off_t, curl_off_t)
@@ -144,7 +158,7 @@ void Run()
     {
         const std::string newest = NewestTag(body);
         result = State::UpToDate;
-        if (!newest.empty() && Compare(newest, NXRP_APP_VERSION) > 0)
+        if (!newest.empty() && IsNewer(newest, FullVersion()))
         {
             std::lock_guard<std::mutex> lock(g_mutex);
             g_latest = newest[0] == 'v' || newest[0] == 'V' ? newest.substr(1) : newest;
@@ -154,6 +168,11 @@ void Run()
     g_state = result;
 }
 } // namespace
+
+std::string FullVersion()
+{
+    return std::string(NXRP_APP_VERSION) + "+oqb." + std::to_string(Edition);
+}
 
 int Compare(const std::string &a, const std::string &b)
 {
@@ -207,7 +226,7 @@ std::string NewestTag(const std::string &json)
             const size_t value = json.find_first_not_of(" \t\r\n:", draft + 7);
             isDraft = value != std::string::npos && json.compare(value, 4, "true") == 0;
         }
-        if (!isDraft && Compare(tag, "0.0.0") != -2 && (newest.empty() || Compare(tag, newest) > 0))
+        if (!isDraft && Compare(tag, "0.0.0") != -2 && (newest.empty() || IsNewer(tag, newest)))
             newest = tag;
         at = close;
     }

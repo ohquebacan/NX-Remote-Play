@@ -1,0 +1,405 @@
+'use strict';
+// Joins a room with only its code, without any server of this project (OH! QUE BACAN fork). The browser's counterpart of
+// Source/Desktop/Directo: both sides derive a mailbox name and a key from the code, pass a few sealed letters through public
+// networks (Nostr relays and MQTT brokers), and then talk to each other directly. Only the copy of the page published on its own
+// address loads this file; the page the computer serves at home asks that computer.
+const Directo = (() => {
+  const REDES = [
+    'nostr+wss://nos.lol',
+    'nostr+wss://relay.primal.net',
+    'nostr+wss://offchain.pub',
+    'nostr+wss://nostr.mom',
+    'nostr+wss://relay.damus.io',
+    'mqtt+wss://broker.emqx.io:8084/mqtt',
+    'mqtt+wss://broker.hivemq.com:8884/mqtt',
+    'mqtt+wss://test.mosquitto.org:8081/mqtt',
+  ];
+  const ESPEJOS = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }];
+  const MUCHAS = 48; // connections opened at once on a mobile network, see PuertaWeb.cs
+  const texto = new TextEncoder(),
+    lee = new TextDecoder();
+  const hex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+  const azar = (n) => crypto.getRandomValues(new Uint8Array(n));
+  const junta = (...partes) => {
+    const r = new Uint8Array(partes.reduce((n, p) => n + p.length, 0));
+    let at = 0;
+    for (const p of partes) {
+      r.set(p, at);
+      at += p.length;
+    }
+    return r;
+  };
+  const base64 = (b) => {
+    let s = '';
+    for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192));
+    return btoa(s);
+  };
+  const deBase64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+  const sha = async (b) => new Uint8Array(await crypto.subtle.digest('SHA-256', b));
+
+  // ---- the code: mailbox name and key (CodigoDirecto in Buzon.cs) ----
+  async function codigoDe(id, clave) {
+    const base = await crypto.subtle.importKey('raw', texto.encode(id + clave), 'PBKDF2', false, ['deriveBits']);
+    const k = new Uint8Array(
+      await crypto.subtle.deriveBits(
+        { name: 'PBKDF2', hash: 'SHA-256', salt: texto.encode('OQB Remote Play directo 1'), iterations: 600000 },
+        base,
+        512,
+      ),
+    );
+    const buzon = hex(k.subarray(0, 16)),
+      llave = await crypto.subtle.importKey('raw', k.subarray(32), 'AES-GCM', false, ['encrypt', 'decrypt']),
+      modo = (iv) => ({ name: 'AES-GCM', iv, additionalData: texto.encode(buzon), tagLength: 128 });
+    return {
+      buzon,
+      // letter on the wire: 12 nonce, 16 tag, ciphertext
+      async sella(carta) {
+        const iv = azar(12),
+          c = new Uint8Array(await crypto.subtle.encrypt(modo(iv), llave, texto.encode(JSON.stringify(carta))));
+        return junta(iv, c.subarray(-16), c.subarray(0, -16));
+      },
+      async abre(b) {
+        if (b.length < 29 || b.length > 49152) return null;
+        try {
+          const claro = await crypto.subtle.decrypt(modo(b.slice(0, 12)), llave, junta(b.subarray(28), b.subarray(12, 28)));
+          return JSON.parse(lee.decode(claro));
+        } catch {
+          return null;
+        }
+      },
+    };
+  }
+
+  // ---- Nostr's signature (BIP-340 over secp256k1), which browsers do not have. The key is made for this visit and protects
+  // nothing: the letters are sealed on their own, so its timing does not matter. ----
+  const P = 0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2fn,
+    N = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n,
+    G = [
+      0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798n,
+      0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8n,
+      1n,
+    ];
+  const mod = (a, m = P) => ((a %= m) < 0n ? a + m : a);
+  function inverso(a) {
+    let [r, s, t, u] = [P, mod(a), 0n, 1n];
+    while (s) {
+      const q = r / s;
+      [r, s, t, u] = [s, r - q * s, u, t - q * u];
+    }
+    return mod(t);
+  }
+  function dobla([x, y, z]) {
+    const a = mod(y * y),
+      s = mod(4n * x * a),
+      m = mod(3n * x * x),
+      x3 = mod(m * m - 2n * s);
+    return [x3, mod(m * (s - x3) - 8n * a * a), mod(2n * y * z)];
+  }
+  function suma(p, q) {
+    if (!p[2]) return q;
+    if (!q[2]) return p;
+    const z1 = mod(p[2] * p[2]),
+      z2 = mod(q[2] * q[2]),
+      u1 = mod(p[0] * z2),
+      u2 = mod(q[0] * z1),
+      s1 = mod(p[1] * z2 * q[2]),
+      s2 = mod(q[1] * z1 * p[2]);
+    if (u1 === u2) return s1 === s2 ? dobla(p) : [1n, 1n, 0n];
+    const h = mod(u2 - u1),
+      r = mod(s2 - s1),
+      h2 = mod(h * h),
+      h3 = mod(h * h2),
+      v = mod(u1 * h2),
+      x = mod(r * r - h3 - 2n * v);
+    return [x, mod(r * (v - x) - s1 * h3), mod(h * p[2] * q[2])];
+  }
+  function por(k) {
+    let r = [1n, 1n, 0n],
+      q = G;
+    for (; k; k >>= 1n) {
+      if (k & 1n) r = suma(r, q);
+      q = dobla(q);
+    }
+    const z = inverso(r[2]),
+      z2 = mod(z * z);
+    return [mod(r[0] * z2), mod(r[1] * z2 * z)];
+  }
+  const numero = (b) => BigInt('0x' + hex(b)),
+    bytes = (n) => Uint8Array.from(n.toString(16).padStart(64, '0').match(/../g), (x) => parseInt(x, 16));
+  function secreto() {
+    for (;;) {
+      const k = numero(azar(32));
+      if (k && k < N) return k;
+    }
+  }
+  function firmante() {
+    let d = secreto();
+    const [x, y] = por(d);
+    if (y & 1n) d = N - d;
+    const publica = bytes(x);
+    return {
+      publica: hex(publica),
+      async firma(mensaje) {
+        let k = secreto();
+        const [rx, ry] = por(k);
+        if (ry & 1n) k = N - k;
+        const marca = await sha(texto.encode('BIP0340/challenge')),
+          e = mod(numero(await sha(junta(marca, marca, bytes(rx), publica, mensaje))), N);
+        return hex(bytes(rx)) + hex(bytes(mod(k + e * d, N)));
+      },
+    };
+  }
+
+  // ---- the public networks ----
+  function nostr(url, buzon, quien, llega, lista) {
+    const s = new WebSocket(url);
+    s.onopen = () => s.send(JSON.stringify(['REQ', 's', { kinds: [21877], '#x': [buzon], limit: 0 }]));
+    s.onmessage = (e) => {
+      let m;
+      try {
+        m = JSON.parse(e.data);
+      } catch {
+        return;
+      }
+      if (m[0] === 'EOSE') lista();
+      else if (m[0] === 'EVENT' && typeof m[2]?.content === 'string')
+        try {
+          llega(deBase64(m[2].content));
+        } catch {}
+    };
+    return {
+      s,
+      async publica(carta) {
+        const e = {
+          pubkey: quien().publica,
+          created_at: Math.floor(Date.now() / 1000),
+          kind: 21877,
+          tags: [['x', buzon]],
+          content: base64(carta),
+        };
+        const id = await sha(texto.encode(JSON.stringify([0, e.pubkey, e.created_at, e.kind, e.tags, e.content])));
+        s.send(JSON.stringify(['EVENT', { ...e, id: hex(id), sig: await quien().firma(id) }]));
+      },
+    };
+  }
+  function mqtt(url, buzon, llega, lista) {
+    const s = new WebSocket(url, 'mqtt'),
+      cadena = (t) => {
+        const b = texto.encode(t);
+        return junta([b.length >> 8, b.length & 255], b);
+      },
+      paquete = (tipo, cuerpo) => {
+        const largo = [];
+        let n = cuerpo.length;
+        do {
+          const d = n % 128;
+          n = Math.floor(n / 128);
+          largo.push(n ? d | 128 : d);
+        } while (n);
+        return junta([tipo], largo, cuerpo);
+      },
+      tema = 'oqbdirecto/' + buzon;
+    let resto = new Uint8Array(0);
+    s.binaryType = 'arraybuffer';
+    s.onopen = () => s.send(paquete(0x10, junta(cadena('MQTT'), [4, 2, 0, 60], cadena('oqb' + hex(azar(8))))));
+    s.onmessage = (e) => {
+      resto = junta(resto, new Uint8Array(e.data));
+      for (;;) {
+        let largo = 0,
+          at = 1,
+          peso = 1;
+        for (;;) {
+          if (at >= resto.length) return;
+          const d = resto[at++];
+          largo += (d & 127) * peso;
+          peso *= 128;
+          if (!(d & 128)) break;
+          if (at > 4) return s.close();
+        }
+        if (resto.length < at + largo) return;
+        const tipo = resto[0] >> 4,
+          c = resto.slice(at, at + largo);
+        const qos = (resto[0] >> 1) & 3;
+        resto = resto.slice(at + largo);
+        if (tipo === 2) {
+          if (c[1]) return s.close();
+          s.send(paquete(0x82, junta([0, 1], cadena(tema), [0])));
+        } else if (tipo === 9) lista();
+        else if (tipo === 3) llega(c.slice(2 + ((c[0] << 8) | c[1]) + (qos ? 2 : 0)));
+      }
+    };
+    return { s, publica: async (carta) => s.send(paquete(0x30, junta(cadena(tema), carta))) };
+  }
+
+  // The same mailbox in every network at once; a letter that arrives twice is the caller's business.
+  function abreBuzon(codigo, llega, alAbrir) {
+    const abiertas = new Set(),
+      todas = [];
+    let quien = null;
+    const firma = () => (quien ??= firmante());
+    for (const direccion of window.OQB_REDES || REDES) {
+      try {
+        const entra = async (b) => {
+            const c = await codigo.abre(b);
+            if (c && c.v === 1 && Math.abs(Date.now() / 1000 - c.hora) < 900) llega(c);
+          },
+          lista = () => {
+            if (abiertas.has(red)) return;
+            abiertas.add(red);
+            alAbrir(red);
+          };
+        const red = direccion.startsWith('nostr+')
+          ? nostr(direccion.slice(6), codigo.buzon, firma, entra, lista)
+          : mqtt(direccion.slice(5), codigo.buzon, entra, lista);
+        red.s.onclose = () => abiertas.delete(red);
+        todas.push(red);
+      } catch {}
+    }
+    return {
+      abiertas,
+      publica: (carta) => abiertas.forEach((r) => r.publica(carta).catch(() => {})),
+      cierra: () => todas.forEach((r) => r.s.close()),
+    };
+  }
+
+  // Resolves when the browser knows its own addresses, or after a moment with what it has.
+  function direcciones(conexion, limite) {
+    return new Promise((listo) => {
+      if (conexion.iceGatheringState === 'complete') return listo();
+      const fin = setTimeout(listo, limite);
+      conexion.addEventListener('icegatheringstatechange', () => {
+        if (conexion.iceGatheringState === 'complete') {
+          clearTimeout(fin);
+          listo();
+        }
+      });
+    });
+  }
+  const dato = (sdp, nombre) => (new RegExp(`^a=${nombre}:(\\S+)`, 'm').exec(sdp) || [])[1];
+
+  // crea(config) makes a connection as the page needs it, not yet in use; gana(una) is called once, with the one that got through.
+  // `sigue()` false = the user gave up. Throws an Error with a text for the page.
+  async function conecta({ id, clave, crea, gana, sigue, anota }) {
+    if (!window.isSecureContext || !crypto.subtle) throw new Error('This browser cannot join with the code.');
+    const pendientes = new Map();
+    let buzon = null,
+      ganadora = null,
+      vivas = [];
+    const certificado = await RTCPeerConnection.generateCertificate({ name: 'ECDSA', namedCurve: 'P-256' });
+    const nueva = (iceServers) => {
+      const una = crea({ iceServers, certificates: [certificado], bundlePolicy: 'max-bundle' });
+      const dentro = () => {
+        if (ganadora || una.connection.connectionState !== 'connected') return;
+        ganadora = una;
+        for (const otra of vivas) if (otra !== una) otra.connection.close();
+        gana(una);
+        avisa();
+      };
+      una.connection.addEventListener('connectionstatechange', dentro);
+      vivas.push(una);
+      return una;
+    };
+    let avisa;
+    const dentro = new Promise((r) => (avisa = r));
+    const cierra = () => {
+      buzon?.cierra();
+      for (const una of vivas) if (una !== ganadora) una.connection.close();
+    };
+    // Sends a letter until its answer comes back (public networks may lose one).
+    async function pregunta(codigo, carta, limite) {
+      const sellada = await codigo.sella(carta);
+      return new Promise((listo, falla) => {
+        const manda = () => buzon.publica(sellada);
+        const cada = setInterval(() => {
+            if (!sigue()) termina(null, new Error('cancelled'));
+            else if (Date.now() - desde > limite) termina(null, new Error(buzon.abiertas.size
+              ? 'No room answered. Check the ID and password, and that OQB Remote Play is open on the computer.'
+              : 'Could not reach the public networks. Check your internet.'));
+            else if (Date.now() - ultima > 3000) {
+              ultima = Date.now();
+              manda();
+            }
+          }, 200),
+          desde = Date.now();
+        let ultima = desde;
+        const termina = (r, error) => {
+          clearInterval(cada);
+          pendientes.delete(carta.yo);
+          if (error) falla(error);
+          else listo(r);
+        };
+        pendientes.set(carta.yo, { termina, sellada });
+        manda();
+      });
+    }
+    const carta = (sdp, claves, para) => ({
+      v: 1,
+      t: 'web',
+      yo: hex(azar(12)),
+      para,
+      hora: Math.floor(Date.now() / 1000),
+      cambia: false,
+      pub: '',
+      dir: [],
+      sdp,
+      claves,
+    });
+    try {
+      const primera = nueva(ESPEJOS);
+      const oferta = primera.connection
+        .createOffer()
+        .then((o) => primera.connection.setLocalDescription(o))
+        .then(() => direcciones(primera.connection, 1500));
+      const codigo = await codigoDe(id, clave);
+      buzon = abreBuzon(
+        codigo,
+        (c) => {
+          const p = pendientes.get(c.para);
+          if (!p) return;
+          if (c.t === 'webaqui' && c.sdp) p.termina(c.sdp);
+          else if (c.t === 'lleno') p.termina(null, new Error('The room is full. Try again when someone leaves.'));
+        },
+        (red) => pendientes.forEach((p) => red.publica(p.sellada).catch(() => {})),
+      );
+      await oferta;
+      const suyo = primera.connection.localDescription.sdp;
+      const saluda = carta(suyo, [[dato(suyo, 'ice-ufrag'), dato(suyo, 'ice-pwd')]], '');
+      const respuesta = await pregunta(codigo, saluda, 16000);
+      anota('direct: the room answered');
+      await primera.connection.setRemoteDescription({ type: 'answer', sdp: respuesta });
+      await Promise.race([dentro, espera(3500)]);
+      // This device's internet (mobile data, usually) shows a different port to everybody: open many and let the computer look for one.
+      let antes = saluda.yo;
+      const publicas = [...new Set(suyo.split(/\r?\n/).filter((l) => / typ srflx/.test(l)))];
+      for (let vez = 0; vez < 2 && !ganadora && sigue(); vez++) {
+        anota(`direct: trying ${MUCHAS} connections at once`);
+        const viejas = vivas;
+        vivas = [];
+        for (const una of viejas) una.connection.close();
+        const varias = Array.from({ length: MUCHAS }, () => nueva([]));
+        await Promise.all(
+          varias.map(async (una) => {
+            await una.connection.setLocalDescription(await una.connection.createOffer());
+            await direcciones(una.connection, 1000);
+          }),
+        );
+        const sdps = varias.map((una) => una.connection.localDescription.sdp);
+        const otra = carta(
+          sdps[0].trimEnd() + '\r\n' + publicas.join('\r\n') + '\r\n',
+          sdps.map((s) => [dato(s, 'ice-ufrag'), dato(s, 'ice-pwd')]),
+          antes,
+        );
+        antes = otra.yo;
+        const sdp = await pregunta(codigo, otra, 20000);
+        await Promise.all(varias.map((una) => una.connection.setRemoteDescription({ type: 'answer', sdp }).catch(() => {})));
+        await Promise.race([dentro, espera(15000)]);
+      }
+      if (!ganadora && sigue())
+        throw new Error('The two connections could not reach each other directly. Try from another Wi-Fi or with mobile data.');
+    } finally {
+      cierra();
+    }
+  }
+  return { conecta, codigoDe, firmante };
+})();

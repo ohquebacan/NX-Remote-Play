@@ -22,6 +22,11 @@ internal sealed class PunchController(IInputSink source) : IDisposable
     public void TapHome(double now) => homeUntil = now + .15;
     readonly GuideButtonLogic guide = new();
     public GuideButtonMode GuideMode;
+    // A controller has really been played with, and it is still there. Being listed is not enough: some computers always list one
+    // that nobody holds.
+    public bool PadInUse { get; private set; }
+    // Reads the keyboard while it is the player's controller; null when it is not.
+    public Func<KeyboardPad.State>? Keyboard;
     // The Guide button gave the controller to the app: nothing but the Guide button reaches the Switch while this is true.
     public bool AppControl => guide.AppControl;
     public string Name => controller == 0 ? "No gamepad connected" : SDL_GameControllerName(controller);
@@ -33,7 +38,7 @@ internal sealed class PunchController(IInputSink source) : IDisposable
             foreach (var detached in available.Where(p => SDL_GameControllerGetAttached(p) == SDL_bool.SDL_FALSE).ToArray())
             {
                 available.Remove(detached); SDL_GameControllerClose(detached);
-                if (controller == detached) controller = 0;
+                if (controller == detached) { controller = 0; PadInUse = false; }
             }
             for (int i = 0; i < SDL_NumJoysticks(); i++)
                 if (SDL_IsGameController(i) == SDL_bool.SDL_TRUE)
@@ -62,6 +67,7 @@ internal sealed class PunchController(IInputSink source) : IDisposable
             if (active != 0) controller = active;
             else if (controller == 0 && available.Count > 0) controller = available[0];
         }
+        if (enabled && Active(controller)) PadInUse = true;
         if (sending is { IsCompleted: false }) return;
         // Observe faults; the stream reader is responsible for reporting a lost session.
         if (sending?.IsFaulted == true) _ = sending.Exception;
@@ -76,6 +82,11 @@ internal sealed class PunchController(IInputSink source) : IDisposable
             if (!guide.AppControl) ReadPad();
         }
         else guide.Reset();
+        if (enabled && !PadInUse && Keyboard is { } keyboard)
+        {
+            var held = keyboard();
+            keys = held.Keys; lx = held.Lx; ly = held.Ly; rx = held.Rx; ry = held.Ry; home |= held.Home;
+        }
         void ReadPad()
         {
             void Key(SDL_GameControllerButton button, int bit) { if (SDL_GameControllerGetButton(controller, button) != 0) keys |= 1UL << bit; }

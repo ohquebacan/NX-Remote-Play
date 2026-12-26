@@ -30,8 +30,8 @@ internal sealed partial class DesktopView
     readonly Dictionary<string, Image> imagenes = new();
     void CargarImagenes(string folder)
     {
-        foreach (var name in new[] { "consola", "consola_apagada", "eq_switch_3", "ic_switch", "control_1", "control_2", "control_3", "control_libre",
-            "halo", "iconos_g", "iconos_c", OperatingSystem.IsMacOS() ? "laptop_mac" : "laptop_pc" })
+        foreach (var name in new[] { "consola", "consola_apagada", "consola_sala", "consola_juego", "ic_switch", "control_1", "control_2", "control_3", "control_libre",
+            "cable_casa", "cable_usb", "halo", "iconos_g", "iconos_c", OperatingSystem.IsMacOS() ? "laptop_mac" : "laptop_pc" })
             imagenes[name] = Image.FromFile(Owner, Path.Combine(folder, name + ".png"));
     }
     void SoltarImagenes() { foreach (var image in imagenes.Values) image.Dispose(); imagenes.Clear(); }
@@ -184,17 +184,6 @@ internal sealed partial class DesktopView
         if (key.Length > 0) Letrero(key, x + w / 2, y + h / 2 + 1, size, Blanco, 1, Letra.Titulo);
         else Caja(x + w / 2 - 6, y + h / 2 - 2, 12, 4, 2, Hex(0xA3A3A3, .6f));
     }
-    void Cable(Vector2 a, Vector2 b, Vector2 c, Vector2 d, params Vector2[] more)
-    {
-        void Stroke(uint color, float width)
-        {
-            draw.PathLineTo(a);
-            draw.PathBezierCubicCurveTo(b, c, d, 28);
-            for (int i = 0; i + 2 < more.Length; i += 3) draw.PathBezierCubicCurveTo(more[i], more[i + 1], more[i + 2], 28);
-            draw.PathStroke(color, ImDrawFlags.None, width * unidad);
-        }
-        Stroke(Hex(0x0B0D12), 9); Stroke(Hex(0x3A3F49), 5);
-    }
     void Girando(float x, float y, float radius)
     {
         draw.AddCircle(En(x, y), radius * unidad, Hex(0xFFFFFF, .15f), 40, 4 * unidad);
@@ -237,7 +226,7 @@ internal sealed partial class DesktopView
     }
 
     // ---- what every menu page shares ----
-    const string Autor = "NX Remote Play, de ElectroTamp", AutorEn = "NX Remote Play, by ElectroTamp";
+    const string Nombre = "OQB Remote Play";
     void Cabecera(string title, string state, uint color)
     {
         Letrero(title, 56, 50, 40, Blanco, 0, Letra.Pixel, 1);
@@ -251,7 +240,7 @@ internal sealed partial class DesktopView
     bool Pie(bool back, bool button = true)
     {
         Caja(30, 647, 1220, 1, 0, Blanco);
-        if (!button) { Letrero(L(Autor, AutorEn), 1220, 682.5f, 16, Gris, 2); return false; }
+        if (!button) { Letrero(Nombre, 1220, 682.5f, 16, Gris, 2); return false; }
         string label = back ? L("Volver", "Back") : L("Ajustes", "Settings");
         float width = Ancho(label, 18) + (back ? 26 : 32) + 28;
         bool pressed = Zona("pie", 46, 660, width, 45, out bool hot, out bool ring);
@@ -260,9 +249,8 @@ internal sealed partial class DesktopView
         if (back) { Flecha(63, 683, -1, Blanco); Letrero(label, 82, 682.5f, 18); }
         else { Ico("aj", 60, 671, 22, Blanco); Letrero(label, 92, 682.5f, 18); }
         pieIzquierda = 46 + width;
-        string credit = L(Autor, AutorEn);
-        pieDerecha = 1220 - Ancho(credit, 16);
-        Letrero(credit, 1220, 682.5f, 16, Gris, 2);
+        pieDerecha = 1220 - Ancho(Nombre, 16);
+        Letrero(Nombre, 1220, 682.5f, 16, Gris, 2);
         return pressed;
     }
     float pieIzquierda, pieDerecha;

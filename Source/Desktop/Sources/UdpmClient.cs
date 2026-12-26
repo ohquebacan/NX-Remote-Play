@@ -231,6 +231,8 @@ internal sealed class UdpmClientChannel : IDisposable
     Thread? worker;
     volatile bool running;
     volatile int keyframesWanted;
+    // Asks the console for a whole picture now: someone this computer passes the picture to has just joined, or lost its place.
+    internal void RequestKeyframe() => keyframesWanted = 1;
 
     public UdpmClientChannel(IPAddress console, int port, uint session, byte[]? natKey, IPEndPoint? rendezvous,
         Action<byte[]> onVideoWire, Action<byte[]> onAudioWire, Action<string> onEnd, Action<string> onLog, long silentLimitMs = 15_000)

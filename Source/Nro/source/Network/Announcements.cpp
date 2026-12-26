@@ -130,6 +130,9 @@ std::string Parse(const std::string &reply)
             part.erase(0, 1);
         while (!part.empty() && part.back() == ' ')
             part.pop_back();
+        // The usual server greets every app with the original project's name; its other news is still shown.
+        if (part.size() < 80 && part.find("Welcome to NX Remote Play") != std::string::npos)
+            part.clear();
         if (!part.empty())
             text += (text.empty() ? "" : "{/}   \xE2\x80\xA2   ") + part;
         if (tab == std::string::npos)

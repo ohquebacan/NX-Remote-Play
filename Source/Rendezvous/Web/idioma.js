@@ -4,7 +4,6 @@
 const NX_ES = /^es\b/i.test(new URLSearchParams(location.search).get('lang') || navigator.language || '');
 const NX_TEXTS = {
   // join page
-  'Remote Play': 'Juego remoto',
   'Join the room': 'Entra a la sala',
   'Enter the ID and password shown on the other Switch.': 'Escribe el ID y la clave que salen en la otra Switch.',
   Password: 'Clave',
@@ -16,7 +15,7 @@ const NX_TEXTS = {
   Online: 'En línea',
   'No internet': 'Sin internet',
   'Where do I find the codes?': '¿Dónde veo los códigos?',
-  'On the Mac or PC, open Remote Play and connect the Switch by USB.': 'En la Mac o PC, abre Juego remoto y conecta la Switch por USB.',
+  'On the Mac or PC, open OQB Remote Play and connect the Switch by cable or Wi-Fi.': 'En la Mac o PC, abre OQB Remote Play y conecta la Switch por cable o por Wi-Fi.',
   'Choose Invite, then open the link or scan the QR code. You join without typing anything.':
     'Toca Invitar y abre el enlace o escanea el QR. Así entras sin escribir nada.',
   'Asked for codes? They are the ID and password on that same screen.': '¿Te pide códigos? Son el ID y la clave de esa misma pantalla.',
@@ -25,14 +24,14 @@ const NX_TEXTS = {
   'Add it to your Home Screen': 'Ponla en tu pantalla de inicio',
   'It opens in full screen': 'Así se abre a pantalla completa',
   'It opens in its own window': 'Se abre en su propia ventana',
-  'Tap the Share button in Safari, choose Add to Home Screen, then open Remote Play from there.':
+  'Tap the Share button in Safari, choose Add to Home Screen, then open OQB Remote Play from there.':
     'Toca el botón Compartir de Safari, elige Agregar a inicio y ábrela desde ahí.',
   'More options': 'Más opciones',
-  'Updates and problem reports': 'Actualizaciones y reporte de fallas',
+  'Updates and more information': 'Actualizaciones y más información',
   'Check for updates': 'Buscar actualizaciones',
   'Export logs': 'Guardar el reporte de fallas',
   'See all versions': 'Ver todas las versiones',
-  'NX Remote Play, by ElectroTamp': 'NX Remote Play, de ElectroTamp',
+  'Based on NX Remote Play, by ElectroTamp. GPL-2.0 license.': 'Basada en NX Remote Play, de ElectroTamp. Licencia GPL-2.0.',
   // connection
   Ready: 'En línea',
   'Enter the five-character ID and password.': 'Escribe los dos códigos completos. Son cinco letras o números cada uno.',
@@ -45,13 +44,20 @@ const NX_TEXTS = {
   'Invalid connection servers.': 'La computadora respondió algo que no entendimos. Vuelve a intentarlo.',
   'Relay connections are unsupported.': 'Esta conexión no se puede usar desde el navegador.',
   'Only direct connection discovery is supported.': 'Esta conexión no se puede usar desde el navegador.',
-  'The computer did not answer. Check that Remote Play is open there.': 'La computadora no respondió. Revisa que tenga Juego remoto abierto.',
+  'The computer did not answer. Check that OQB Remote Play is open there.': 'La computadora no respondió. Revisa que tenga OQB Remote Play abierto.',
   'Could not reach the computer. Check your network.': 'No pudimos llegar a la computadora. Revisa tu red.',
   'Connection ended. You can reconnect.': 'Se cortó la conexión. Puedes volver a entrar.',
   'The browser connection closed during setup or playback. You can reconnect.': 'Se cortó la conexión. Puedes volver a entrar.',
   'The browser could not open the connection. Check the certificate warning and network.':
     'El navegador no pudo conectar. Acepta el aviso de seguridad de la página y revisa tu red.',
   'Connection ended.': 'La sala se cerró.',
+  'No room answered. Check the ID and password, and that OQB Remote Play is open on the computer.':
+    'Ninguna sala respondió. Revisa el ID y la clave, y que la computadora tenga OQB Remote Play abierto.',
+  'Could not reach the public networks. Check your internet.': 'No hay conexión con las redes públicas. Revisa tu internet.',
+  'The room is full. Try again when someone leaves.': 'La sala está llena. Prueba cuando alguien salga.',
+  'The two connections could not reach each other directly. Try from another Wi-Fi or with mobile data.':
+    'Los dos internet no lograron conectarse entre sí. Prueba desde otro Wi-Fi o con datos móviles.',
+  'This browser cannot join with the code.': 'Este navegador no puede entrar con el código.',
   'Could not establish the video connection.': 'No pudimos recibir la imagen. Vuelve a intentarlo.',
   'Connection failed.': 'No se pudo conectar. Vuelve a intentarlo.',
   'Connected • Waiting for video': 'Conectada • Esperando la imagen',
@@ -127,7 +133,7 @@ const NX_TEXTS = {
   "On iPhone, a web page cannot hide the browser's bars. Opened from your Home Screen, it can:": "En iPhone, una página no puede quitar las barras del navegador. Desde tu pantalla de inicio sí:",
   "Tap the Share button in Safari.": "Toca el botón Compartir de Safari.",
   "Choose Add to Home Screen.": "Elige Agregar a inicio.",
-  "Open Remote Play from there and enter the ID and password.": "Abre Juego remoto desde ahí y escribe el ID y la clave.",
+  "Open OQB Remote Play from there and enter the ID and password.": "Abre OQB Remote Play desde ahí y escribe el ID y la clave.",
   "Got it": "Entendido",
   "Turn the phone sideways to see it bigger": "Pon el teléfono de lado para verlo más grande",
   "Press Esc to leave full screen": "Presiona Esc para salir de la pantalla completa",
@@ -186,7 +192,7 @@ function T(text) {
 // The page itself: every text, hint and label already in it.
 (() => {
   document.documentElement.lang = NX_ES ? 'es' : 'en';
-  document.title = T('Remote Play');
+  document.title = 'OQB Remote Play';
   if (!NX_ES) return;
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   while (walker.nextNode()) {

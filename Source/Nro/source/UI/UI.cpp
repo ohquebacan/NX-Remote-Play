@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <vector>
 
 #include "UI.hpp"
 #include <switch.h>
@@ -8,7 +9,7 @@
 #include "../translaton.hpp"
 
 
-constexpr const char *WindowTitle = "NX Remote Play";
+constexpr const char *WindowTitle = "OQB Remote Play";
 
 GLFWwindow *UI::MainWindow = nullptr;
 float UI::WRatio = 1;
@@ -17,11 +18,19 @@ float UI::HRatio = 1;
 namespace
 {
 ImFont *mainFont;
-ImFont *boldFont;
+std::vector<ImFont *> fonts[3]; // by UI::Letra, smallest first
 
-// Handheld viewing needs a little more breathing room than the original
-// desktop-sized mockup.  This is the baseline for native labels and fields.
-const float FontSmallSize = 46.0f;
+// Each typeface is loaded at the sizes the design uses, so its letters stay sharp.
+struct Typeface
+{
+    const char *path;
+    std::vector<float> sizes;
+};
+const Typeface Typefaces[] = {
+    {ASSET("fonts/InstrumentSans-Medium.ttf"), {20, 23, 27, 32}},
+    {ASSET("fonts/BebasNeue-Regular.ttf"), {58, 67}},
+    {ASSET("fonts/upheavtt.ttf"), {26, 36, 56}},
+};
 } // namespace
 
 void UI::SmallFont()
@@ -30,15 +39,18 @@ void UI::SmallFont()
     ImGui::PushFont(mainFont);
 }
 
-ImFont *UI::BoldTypeface()
+ImFont *UI::Fuente(Letra face, float size)
 {
-    return boldFont;
+    const auto &loaded = fonts[(int)face];
+    for (ImFont *font : loaded)
+        if (font->FontSize >= size * .97f)
+            return font;
+    return loaded.empty() ? mainFont : loaded.back();
 }
 
 void UI::PopFont()
 {
     mainFont->Scale = 1;
-    boldFont->Scale = 1;
     ImGui::PopFont();
 }
 
@@ -83,27 +95,27 @@ static bool ImguiInit()
 
     auto ranges = ImguiPrepareFontRange();
 
-    ImFontConfig config;
-    config.OversampleH = 3;
-    config.OversampleV = 3;
-
-    // Keep the selected English UI typeface explicit.
-    // This build uses the fixed English glyph range and product typeface.
-    mainFont = io.Fonts->AddFontFromFileTTF(ASSET("fonts/Baloo2-SemiBold.ttf"), FontSmallSize, &config, ranges.Data);
-    boldFont = io.Fonts->AddFontFromFileTTF(ASSET("fonts/Baloo2-ExtraBold.ttf"), FontSmallSize, &config, ranges.Data);
-
-    if (!io.Fonts->Build())
+    // English-only letters when the full set does not fit in memory.
+    const auto load = [&](const ImWchar *glyphs) {
+        io.Fonts->Clear();
+        ImFontConfig config;
+        config.OversampleH = 2;
+        config.OversampleV = 1;
+        for (int face = 0; face < 3; ++face)
+        {
+            fonts[face].clear();
+            for (float size : Typefaces[face].sizes)
+                if (ImFont *font = io.Fonts->AddFontFromFileTTF(Typefaces[face].path, size, &config, glyphs))
+                    fonts[face].push_back(font);
+        }
+        mainFont = fonts[0].empty() ? nullptr : fonts[0][1];
+        return io.Fonts->Build();
+    };
+    if (!load(ranges.Data))
     {
         printf("UI: failed to initialize font\n");
-
-        // Font building failed, it means we might be out of memory, try to reload the hardcoded english-only font
         Strings::ResetStringTable();
-        io.Fonts->Clear();
-        mainFont = io.Fonts->AddFontFromFileTTF(ASSET("fonts/Baloo2-SemiBold.ttf"), FontSmallSize, &config);
-        boldFont = io.Fonts->AddFontFromFileTTF(ASSET("fonts/Baloo2-ExtraBold.ttf"), FontSmallSize, &config);
-
-        // If this fails, not sure what's the right thing to do since we can't even display an error message
-        io.Fonts->Build();
+        load(nullptr);
     }
 
     if (!mainFont)

@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "NX Remote Play",
-  "short_name": "NX Remote Play",
+  "name": "OQB Remote Play",
+  "short_name": "OQB Remote Play",
   "description": "Play a Nintendo Switch remotely from this device.",
   "start_url": "/",
   "scope": "/",

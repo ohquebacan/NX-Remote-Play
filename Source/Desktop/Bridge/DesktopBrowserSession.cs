@@ -25,11 +25,18 @@ internal sealed class DesktopBrowserSession : IAsyncDisposable
     Uri? publicLink;
     string certificateStatus = "";
     string? publicProblem;
+    // Set in a room joined over the network: the published page gets in with the room's code, through this computer. Over USB the bridge does it.
+    Directo.DirectoAnfitrion? directo;
+    internal bool DirectReady => directo?.Listo == true;
+    // The first seconds, while the public networks answer: the invitation waits for the better link instead of showing another one first.
+    readonly long opened = Environment.TickCount64;
+    internal bool DirectPending => directo is not null && !DirectReady && Environment.TickCount64 - opened < 6000;
     internal Uri? PublicLink => Volatile.Read(ref publicLink);
     internal BridgeInputArbiter Input { get; }
     internal Uri Link => server.JoinLink;
     // `link` (local or public address of this session) as the session link: joins without a password and stays valid for the whole USB session.
     internal Uri? SessionLink(Uri? link) => link is null ? null : NXRemotePlay.Protocol.BrowserJoinLink.CreateSession(link, server.SessionLinkToken);
+    internal ViewerRegistry Viewers => viewers;
     internal bool HasBrowser => rtc.HasParticipant;
     internal bool Active => server.Active && rtc.IsActive;
     // this session used to create its own registry even when a bridge session (native phones, remote browsers) was
@@ -46,6 +53,7 @@ internal sealed class DesktopBrowserSession : IAsyncDisposable
         this.server = server; this.rtc = rtc; this.viewers = viewers; this.ownsViewers = ownsViewers; this.media = media; Input = input; this.ownsInput = ownsInput;
         this.publicLink = publicLink; this.webMapping = webMapping; this.mediaMapping = mediaMapping;
         this.certificateStatus = certificateStatus;
+        rtc.Latest = media.Latest;
         media.OnMediaPacket += rtc.Publish;
     }
     internal static IPAddress LocalAddress()
@@ -78,10 +86,11 @@ internal sealed class DesktopBrowserSession : IAsyncDisposable
             }
         }
     }
-    internal static async Task<DesktopBrowserSession> Start(IBridgeHostSource source, StreamManager media,
+    // `source` is the Switch however it is connected: over USB, or a room joined over the network (one pad, shared with the first guest).
+    internal static async Task<DesktopBrowserSession> Start(IInputSink source, string sessionId, string sessionPassword, StreamManager media,
         int port, CancellationToken lifetime, BridgeInputArbiter? sharedInput = null, string rendezvous = "",
         bool publicSharing = false, bool routerMapping = false, int mediaPort = 8444, string? certificatePath = null,
-        bool automaticCertificate = false, bool agreementAccepted = false, ViewerRegistry? sharedViewers = null)
+        bool automaticCertificate = false, bool agreementAccepted = false, ViewerRegistry? sharedViewers = null, string? directNetworks = null)
     {
         if (publicSharing && (mediaPort is < 2 or > 65534 || mediaPort % 2 != 0)) throw new ArgumentException("Browser WebRTC needs an even UDP port from 2 to 65534.");
         IPAddress local = LocalAddress(); IPAddress? publicAddress = null;
@@ -110,7 +119,7 @@ internal sealed class DesktopBrowserSession : IAsyncDisposable
         }
         await WaitForPort(port, lifetime);
         string[] urls = DiscoveryUrls(rendezvous);
-        var server = new DesktopBrowserServer(source.SessionId, source.SessionPassword, local, port, publicAddress, urls.Length == 0 ? null : urls, certificatePath);
+        var server = new DesktopBrowserServer(sessionId, sessionPassword, local, port, publicAddress, urls.Length == 0 ? null : urls, certificatePath);
         var input = sharedInput ?? new BridgeInputArbiter(source, null, InputFlowLog.Open());
         var viewers = ChooseRegistry(sharedViewers, source, input, out bool ownsViewers);
         BrowserRtcHost? rtc = null;
@@ -132,7 +141,8 @@ internal sealed class DesktopBrowserSession : IAsyncDisposable
                 mediaPort: publicSharing ? mediaPort : 0, mappedCandidate: () => mediaMapping?.Active == true && publicAddress is not null ? new IPEndPoint(publicAddress, mediaMapping.ExternalPort) : null, registry: viewers);
             lifetime.ThrowIfCancellationRequested();
             var result = new DesktopBrowserSession(server, rtc, viewers, ownsViewers, media, input, sharedInput is null,
-                publicAddress is null ? null : NXRemotePlay.Protocol.BrowserJoinLink.Create(publicAddress, webMapping?.Active == true ? webMapping.ExternalPort : port, source.SessionId), webMapping, mediaMapping, certificateStatus);
+                publicAddress is null ? null : NXRemotePlay.Protocol.BrowserJoinLink.Create(publicAddress, webMapping?.Active == true ? webMapping.ExternalPort : port, sessionId), webMapping, mediaMapping, certificateStatus);
+            if (directNetworks is not null) result.directo = new Directo.DirectoAnfitrion(sessionId, sessionPassword, null, 0, () => result.Active, directNetworks, lifetime, rtc.Join);
             if (publicAddress is not null) result.maintaining = result.Maintain(publicAddress, local, routerMapping, automaticCertificate, agreementAccepted, lifetime);
             return result;
         }
@@ -224,6 +234,7 @@ internal sealed class DesktopBrowserSession : IAsyncDisposable
         if (Interlocked.Exchange(ref disposed, 1) != 0) return;
         maintenanceCancel.Cancel();
         media.OnMediaPacket -= rtc.Publish;
+        if (directo is not null) await Bounded(() => directo.DisposeAsync().AsTask(), 2000, "direct host");
         await Bounded(() => server.DisposeAsync().AsTask(), 3000, "signalling server");
         if (maintaining is not null) await Bounded(() => maintaining, 1500, "maintenance");
         await Bounded(async () => { await rtc.DisposeAsync(); if (ownsViewers) await viewers.DisposeAsync(); }, 3000, "WebRTC host");

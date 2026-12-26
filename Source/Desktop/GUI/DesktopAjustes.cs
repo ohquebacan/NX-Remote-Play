@@ -24,7 +24,7 @@ internal sealed partial class DesktopView
         2 => ("pad", L("Imagen y controles", "Picture and controls"), L("Calidad, sonido y mandos", "Quality, sound and controllers"), L("IMAGEN Y CONTROLES", "PICTURE AND CONTROLS")),
         3 => ("web", L("Navegador", "Browser"), L("Para iPhone, iPad y otros", "For iPhone, iPad and others"), L("NAVEGADOR", "BROWSER")),
         4 => ("chip", L("Avanzado", "Advanced"), L("Casi nunca hace falta", "Rarely needed"), L("AVANZADO", "ADVANCED")),
-        _ => ("doc", L("Ayuda", "Help"), L("Registros y versión", "Logs and version"), L("AYUDA", "HELP")),
+        _ => ("doc", L("Ayuda", "Help"), L("Versión y más información", "Version and more information"), L("AYUDA", "HELP")),
     };
     int tab;
     bool tabChanged;
@@ -97,6 +97,11 @@ internal sealed partial class DesktopView
                 Choice(L("Qué recibes por USB", "What you get over USB"), L("Imagen y sonido es lo normal.", "Picture and sound is the usual choice.") + next, () => opt.Streaming.Kind, value => opt.Streaming.Kind = value,
                     kind => kind switch { StreamKind.Video => L("Solo imagen", "Picture only"), StreamKind.Audio => L("Solo sonido", "Sound only"), _ => L("Imagen y sonido", "Picture and sound") });
                 Toggle(L("Apagar la pantalla de la consola", "Turn off the console's screen"), L("Mientras juegas aquí. Si no vuelve, toca el botón de encendido de la consola.", "While you play here. If it stays dark, press the console's power button.") + next, () => opt.Streaming.TurnOffConsoleScreen, value => opt.Streaming.TurnOffConsoleScreen = value);
+                Toggle(L("Conectar sin servidor", "Connect without a server"), L("Los equipos se encuentran con el código por redes públicas. Si no lo logran, prueban con el servidor.", "The devices find each other with the code through public networks. If they can't, they try the server."), () => opt.DirectConnection, value =>
+                {
+                    opt.DirectConnection = value;
+                    if (usbSession) ReconnectUsb(value ? L("Conexión sin servidor activada", "Connecting without a server is on") : L("Conexión sin servidor desactivada", "Connecting without a server is off"));
+                });
                 Toggle(L("Usar el servidor de siempre", "Use the usual server"), L("Presenta a los dos equipos. El juego no pasa por él.", "It introduces the two devices. The game doesn't go through it."), () => ServerAddress.UsesDefault(opt), value =>
                 {
                     opt.UseDefaultServer = value;
@@ -119,10 +124,12 @@ internal sealed partial class DesktopView
                     mode => mode switch { SDLAudioMode.Compatible => "Compatible", SDLAudioMode.Default => L("Normal", "Normal"), _ => L("Automática", "Automatic") });
                 Toggle(L("Ver los FPS en pantalla", "Show FPS on screen"), L("Los cuadros por segundo, en una esquina de la imagen.", "Frames per second, in a corner of the picture."), () => opt.ShowFpsOverlay, value => opt.ShowFpsOverlay = value);
                 Toggle(L("Usar el mando de esta computadora", "Use this computer's controller"), L("Lo que conectes aquí juega en la Switch.", "Whatever you connect here plays on the Switch."), () => opt.DesktopGamepad, value => opt.DesktopGamepad = value);
+                Toggle(L("Jugar con el teclado", "Play with the keyboard"), L("Mientras no uses un mando. WASD es la palanca, TFGH la cámara y las flechas, la cruz. Espacio o L es A, K es B, I es X y J es Y. Q y E son L y R; U y O son ZL y ZR. Enter es +, Borrar es - y 0 es HOME.",
+                    "While you are not using a controller. WASD is the stick, TFGH the camera and the arrows the D-pad. Space or L is A, K is B, I is X and J is Y. Q and E are L and R; U and O are ZL and ZR. Enter is +, Backspace is - and 0 is HOME."), () => opt.DesktopKeyboard, value => opt.DesktopKeyboard = value);
                 Toggle(L("Mover la app con el mando", "Move the app with the controller"), L("Para usar los menús sin el ratón.", "To use the menus without a mouse."), () => opt.ControllerInput, value => opt.ControllerInput = value);
                 Choice(L("Botón central del mando", "Controller's centre button"), L("HOME, pasar el mando a la app, o las dos: toque corto HOME, medio segundo cambia.", "HOME, hand the controller to the app, or both: a tap is HOME, half a second switches."), () => opt.GuideButton, value => opt.GuideButton = value,
                     mode => mode switch { GuideButtonMode.Home => "HOME", GuideButtonMode.AppControl => L("Cambiar a la app", "Switch to the app"), _ => L("Las dos", "Both") });
-                Toggle(L("Atajos del teclado", "Keyboard shortcuts"), L("F pantalla, S captura, R grabar, T girar, U mejorar, H ocultar.", "F screen, S screenshot, R record, T rotate, U enhance, H hide."), () => opt.PlayerHotkeys, value => opt.PlayerHotkeys = value);
+                Toggle(L("Atajos del teclado", "Keyboard shortcuts"), L("F pantalla, S captura, R grabar, T girar, U mejorar, H ocultar. Si juegas con el teclado, con Ctrl.", "F screen, S screenshot, R record, T rotate, U enhance, H hide. With Ctrl while you play with the keyboard."), () => opt.PlayerHotkeys, value => opt.PlayerHotkeys = value);
                 if (OperatingSystem.IsWindows())
                 {
                     Toggle(L("Cámara virtual", "Virtual camera"), L("Tu juego como cámara en OBS, Discord o Zoom. Instálala una vez abajo.", "Your game as a camera in OBS, Discord or Zoom. Install it once below."), () => opt.VirtualCamera, value => { opt.VirtualCamera = value; VirtualCameraFeed.Apply(value); });
@@ -131,7 +138,7 @@ internal sealed partial class DesktopView
                 }
                 break;
             case 3:
-                Toggle(L("Jugar desde el navegador", "Play from a browser"), L("Con la Switch por USB, un iPhone o cualquier equipo entra sin instalar nada.", "With the Switch on USB, an iPhone or any device joins with nothing to install.") + next, () => opt.DesktopBrowserSharing, value => opt.DesktopBrowserSharing = value);
+                Toggle(L("Jugar desde el navegador", "Play from a browser"), L("Un iPhone o cualquier equipo entra con tu enlace, sin instalar nada.", "An iPhone or any device joins with your link, with nothing to install.") + next, () => opt.DesktopBrowserSharing, value => opt.DesktopBrowserSharing = value);
                 Toggle(L("También por internet", "Over the internet too"), L("El enlace funciona fuera de tu casa. Quien lo tenga entra sin clave: dalo solo a gente conocida.", "The link works away from home. Whoever has it joins without a password: give it only to people you know.") + next, () => opt.DesktopBrowserPublicSharing, value => opt.DesktopBrowserPublicSharing = value);
                 Toggle(L("Abrir los puertos del router", "Open the router's ports"), L("Lo pide por ti. Si tu router no puede, ábrelos tú a mano.", "Asks for you. If your router can't, open them by hand."), () => opt.DesktopBrowserRouterMapping, value => opt.DesktopBrowserRouterMapping = value);
                 Number(Campo.WebPort, L("El número al final del enlace.", "The number at the end of the link.") + next, opt.DesktopBrowserPort, 1, 65535, 1, value => opt.DesktopBrowserPort = value);
@@ -156,6 +163,7 @@ internal sealed partial class DesktopView
             default:
                 Open(L("Buscar una versión nueva", "Look for a new version"), L("Tienes la ", "You have ") + UpdateCheck.FullVersion + ".", Tr(UpdateCheck.StatusText), UpdateCheck.Start);
                 Open(L("Página de descargas", "Downloads page"), UpdateCheck.ReleasesPageLabel, open, () => SystemUtil.OpenURL(UpdateCheck.ReleasesPage));
+                Open(L("Más información", "More information"), L("OQB Remote Play está basada en NX Remote Play, de ElectroTamp. Es libre, con licencia GPL-2.0.", "OQB Remote Play is based on NX Remote Play, by ElectroTamp. It is free software under the GPL-2.0 license."), open, () => SystemUtil.OpenURL(UpdateCheck.ProjectPage));
                 Open(L("Guardar los registros", "Save the logs"), L("Un archivo para pedir ayuda. Puede llevar direcciones: revísalo antes de mandarlo.", "A file for getting help. It may hold addresses: check it before you send it."), L("Guardar", "Save"), () =>
                 {
                     try { var path = SupportReport.SaveBundle(); Notify(L("Registros guardados", "Logs saved"), Path.GetFileName(path), Good, 8); SystemUtil.OpenURL(Path.GetDirectoryName(path)!); }

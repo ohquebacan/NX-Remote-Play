@@ -16,7 +16,7 @@ class FakeController
     HiddbgHdlsHandle controllerHandle = {0};
     HiddbgHdlsDeviceInfo controllerDevice = {0};
     HiddbgHdlsState controllerState = {0};
-    int initialize(u16);
+    int initialize(u16, int player);   // player: 0 = the first place
     int deInitialize();
     bool isInitialized = false;
     u32 updateFailures = 0; // consecutive failed hiddbgSetHdlsState calls

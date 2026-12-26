@@ -116,6 +116,7 @@ struct Viewer
     volatile bool kick; // a USB host took the console: end this session (set by Viewers_KickAll, cleared on reserve)
     bool punchPhase;    // guarded by g_gate: a punch attempt that is registering / waiting for its connector
     bool streaming;     // guarded by lock
+    volatile bool control; // guarded by g_controlLock: a control place (Viewers.h)
     int socket;
     char name[VN_BUFFER_SIZE]; // guarded by g_gate: the name the viewer sent (empty when none)
     char deviceId[DI_HEX_SIZE]; // guarded by g_gate: the device ID it sent, as hex (empty when none)
@@ -283,6 +284,7 @@ static const int g_max = VIEWER_MAX;
 static bool g_inited;
 
 static atomic_int g_streamingCount;
+static Mutex g_controlLock; // taken before g_gate and a viewer's lock
 static volatile u64 g_lastFrameTick;
 static u64 g_videoTicket, g_videoWaitTicket;
 static u32 g_videoWaitMask;
@@ -652,6 +654,47 @@ static bool ViewerSendHook(int socket)
     return true;
 }
 
+// Somebody holds this slot, with video or with only a controller.
+static bool ViewerPresent(Viewer *v)
+{
+    mutexLock(&v->lock);
+    const bool present = v->streaming || v->control;
+    mutexUnlock(&v->lock);
+    return present;
+}
+
+// g_controlLock must be held.
+static void EndControlLocked(Viewer *v)
+{
+    v->control = false;
+    SocketClose(&v->socket);
+    v->socket = SOCKET_INVALID;
+    ClientInputReleaseSlot(v->slot);
+    mutexLock(&g_gate);
+    v->reserved = false;
+    mutexUnlock(&g_gate);
+}
+
+static void EndControls(void)
+{
+    mutexLock(&g_controlLock);
+    for (int i = 0; i < VIEWER_MAX; i++)
+        if (g_viewers[i].control)
+            EndControlLocked(&g_viewers[i]);
+    mutexUnlock(&g_controlLock);
+}
+
+// Run by the input worker of every streaming viewer; one of them at a time is enough.
+static void ServeControls(void)
+{
+    if (!mutexTryLock(&g_controlLock))
+        return;
+    for (int i = 0; i < VIEWER_MAX; i++)
+        if (g_viewers[i].control && !Viewers_ServiceInput(&g_viewers[i]))
+            EndControlLocked(&g_viewers[i]);
+    mutexUnlock(&g_controlLock);
+}
+
 static void NxrpInputThread(void *arg)
 {
     Viewer *v = arg;
@@ -662,6 +705,7 @@ static void NxrpInputThread(void *arg)
             atomic_store(&v->inputAlive, false);
             break;
         }
+        ServeControls();
         svcSleepThread(2000000ULL);
     }
 }
@@ -886,6 +930,7 @@ int Viewers_Count(void)
 static struct
 {
     u32 ip;
+    bool control; // only its control places: the computer they came through may still join
     u64 untilNs;
 } g_kicked[KICK_MEMORY]; // guarded by g_gate
 
@@ -989,10 +1034,7 @@ bool Viewers_SetPermissions(int slot, u32 flags)
     if (slot < 0 || slot >= VIEWER_MAX)
         return false;
     Viewer *v = &g_viewers[slot];
-    mutexLock(&v->lock);
-    const bool streaming = v->streaming;
-    mutexUnlock(&v->lock);
-    if (!streaming)
+    if (!ViewerPresent(v))
         return false;
     mutexLock(&g_gate);
     v->noControls = (flags & VIEWER_FLAG_NO_CONTROLS) != 0;
@@ -1104,10 +1146,7 @@ bool Viewers_SetTrusted(int slot, bool on)
     if (slot < 0 || slot >= VIEWER_MAX)
         return false;
     Viewer *v = &g_viewers[slot];
-    mutexLock(&v->lock);
-    const bool streaming = v->streaming;
-    mutexUnlock(&v->lock);
-    if (!streaming)
+    if (!ViewerPresent(v))
         return false;
     mutexLock(&g_gate);
     if (!v->keyId[0])
@@ -1184,10 +1223,7 @@ void Viewers_Info(int slot, ViewerInfo *out)
     if (slot < 0 || slot >= VIEWER_MAX)
         return;
     Viewer *v = &g_viewers[slot];
-    mutexLock(&v->lock);
-    const bool streaming = v->streaming;
-    mutexUnlock(&v->lock);
-    if (!streaming)
+    if (!ViewerPresent(v))
         return;
     mutexLock(&g_gate);
     out->present = 1;
@@ -1206,10 +1242,7 @@ bool Viewers_Kick(int slot)
     if (slot < 0 || slot >= VIEWER_MAX)
         return false;
     Viewer *v = &g_viewers[slot];
-    mutexLock(&v->lock);
-    const bool streaming = v->streaming;
-    mutexUnlock(&v->lock);
-    if (!streaming)
+    if (!ViewerPresent(v))
         return false;
     mutexLock(&g_gate);
     const u64 now = NowNs();
@@ -1218,7 +1251,7 @@ bool Viewers_Kick(int slot)
         int use = 0;
         for (int i = 0; i < KICK_MEMORY; i++)
         {
-            if (g_kicked[i].ip == v->origin)
+            if (g_kicked[i].ip == v->origin && g_kicked[i].control == v->control)
             {
                 use = i; // the same address again: extend its entry
                 break;
@@ -1227,6 +1260,7 @@ bool Viewers_Kick(int slot)
                 use = i; // otherwise replace the entry that expires first
         }
         g_kicked[use].ip = v->origin;
+        g_kicked[use].control = v->control;
         g_kicked[use].untilNs = now + (u64)KICK_COOLDOWN_SECONDS * 1000000000ULL;
     }
     v->kick = true;
@@ -1234,7 +1268,7 @@ bool Viewers_Kick(int slot)
     return true;
 }
 
-bool Viewers_OriginRefused(int socket)
+static bool RefusedFrom(int socket, bool control)
 {
     const u32 ip = OriginOf(socket);
     if (!ip)
@@ -1243,10 +1277,59 @@ bool Viewers_OriginRefused(int socket)
     mutexLock(&g_gate);
     const u64 now = NowNs();
     for (int i = 0; i < KICK_MEMORY; i++)
-        if (g_kicked[i].ip == ip && g_kicked[i].untilNs > now)
+        if (g_kicked[i].ip == ip && g_kicked[i].untilNs > now && (control || !g_kicked[i].control))
             refused = true;
     mutexUnlock(&g_gate);
     return refused;
+}
+
+bool Viewers_OriginRefused(int socket)
+{
+    return RefusedFrom(socket, false);
+}
+
+bool Viewers_ControlRefused(int socket)
+{
+    return RefusedFrom(socket, true);
+}
+
+// g_gate must be held. A new session in this slot: nothing is known about who it is yet.
+static void ForgetWhoLocked(Viewer *v, int socket)
+{
+    v->name[0] = 0;
+    v->deviceId[0] = 0;
+    v->keyId[0] = 0;
+    v->trusted = false;
+    v->noControls = v->noHome = false;
+    v->padLetGo = 0;
+    v->homeLetGo = false;
+    v->attachTick = NowNs();
+    v->origin = OriginOf(socket);
+}
+
+bool Viewers_ControlReady(void)
+{
+    return atomic_load(&g_streamingCount) != 0;
+}
+
+bool Viewers_AttachControl(Viewer *v, int socket)
+{
+    mutexLock(&g_controlLock);
+    // Checked under the lock: the last streaming viewer to leave ends the control places under it too.
+    const bool ok = Viewers_ControlReady() && !v->kick;
+    if (ok)
+    {
+        v->socket = socket;
+        v->inHave = 0;
+        v->deliveryFeedback = false;
+        v->lastKeys = 0;
+        mutexLock(&g_gate);
+        ForgetWhoLocked(v, socket);
+        mutexUnlock(&g_gate);
+        v->control = true;
+    }
+    mutexUnlock(&g_controlLock);
+    return ok;
 }
 
 void Viewers_Attach(Viewer *v, int socket, bool wantAudio, int audioBatching, bool opusAudio)
@@ -1272,15 +1355,7 @@ void Viewers_Attach(Viewer *v, int socket, bool wantAudio, int audioBatching, bo
     memset(&g_audio[index], 0, sizeof(g_audio[index]));
 
     mutexLock(&g_gate);
-    v->name[0] = 0;
-    v->deviceId[0] = 0;
-    v->keyId[0] = 0;
-    v->trusted = false;
-    v->noControls = v->noHome = false;
-    v->padLetGo = 0;
-    v->homeLetGo = false;
-    v->attachTick = NowNs();
-    v->origin = OriginOf(socket);
+    ForgetWhoLocked(v, socket);
     mutexUnlock(&g_gate);
 
     mutexLock(&v->lock);
@@ -1316,10 +1391,8 @@ void Viewers_Detach(Viewer *v)
     VqClear(&v->q);
     v->queuedTicket = v->sendingTicket = 0;
     mutexUnlock(&v->lock);
-    if (was)
-    {
-        atomic_fetch_sub(&g_streamingCount, 1);
-    }
+    if (was && atomic_fetch_sub(&g_streamingCount, 1) == 1)
+        EndControls(); // nobody is left to serve them
     v->socket = SOCKET_INVALID;
     OpusAudio_Destroy(v->opus);
     v->opus = NULL;

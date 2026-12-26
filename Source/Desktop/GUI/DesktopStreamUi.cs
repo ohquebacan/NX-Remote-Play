@@ -383,7 +383,7 @@ internal sealed partial class DesktopView
         foreach (var viewer in viewers)
         {
             var name = Wrap(ViewerLabel(viewer), 18, true, nameW);
-            string detail = (viewer.Kind == "Browser" ? L("Navegador", "Browser") : L("Con la app", "With the app")) + L("  ·  desde las ", "  ·  since ") + $"{viewer.Joined:HH:mm}" + (viewer.Trusted ? L("  ·  De confianza", "  ·  Trusted") : "");
+            string detail = (viewer.Kind == "Browser" ? L("Navegador", "Browser") : L("Con la app", "With the app")) + LugarDe(viewer) + L("  ·  desde las ", "  ·  since ") + $"{viewer.Joined:HH:mm}" + (viewer.Trusted ? L("  ·  De confianza", "  ·  Trusted") : "");
             float height = name.Count * LineHeight(18) + LineHeight(13) + buttonH + 22 * u;
             rows.Add((viewer, name, detail, height));
             total += height + 6 * u;
@@ -405,21 +405,22 @@ internal sealed partial class DesktopView
             string who = ViewerLabel(viewer);
             bx -= 86 * u;
             if (Ui("kick_" + viewer.Index, bx, by, 86 * u, buttonH, L("Sacar", "Remove"), "", danger: true, fs: 16))
-                if (bridge?.Viewers.Kick(viewer.Index) == true) Notify(L("Sacaste a ", "Removed ") + who, L("No puede volver durante un minuto", "They can't join again for a minute"), Good, 5);
-            if (!viewer.Trusted)
+                if (Registro?.Kick(viewer.Index) == true) Notify(L("Sacaste a ", "Removed ") + who, L("No puede volver durante un minuto", "They can't join again for a minute"), Good, 5);
+            // in a room joined over the network only the first guest has a controller: this computer's
+            if (!viewer.Trusted && (usbSession || viewer.Index == 0))
             {
                 bx -= 116 * u + 8 * u;
                 if (Ui("home_" + viewer.Index, bx, by, 116 * u, buttonH, viewer.NoHome ? L("HOME: No", "HOME: Off") : L("HOME: Sí", "HOME: On"), "", active: !viewer.NoHome, fs: 16))
-                    bridge?.Viewers.SetPermissions(viewer.Index, !viewer.NoControls, viewer.NoHome);
+                    Registro?.SetPermissions(viewer.Index, !viewer.NoControls, viewer.NoHome);
                 bx -= 136 * u + 8 * u;
                 if (Ui("controls_" + viewer.Index, bx, by, 136 * u, buttonH, viewer.NoControls ? L("Controles: No", "Controls: Off") : L("Controles: Sí", "Controls: On"), "", active: !viewer.NoControls, fs: 16))
-                    bridge?.Viewers.SetPermissions(viewer.Index, viewer.NoControls, !viewer.NoHome);
+                    Registro?.SetPermissions(viewer.Index, viewer.NoControls, !viewer.NoHome);
             }
             if (viewer.HasKey)
             {
                 bx -= 100 * u + 8 * u;
                 if (Ui("trust_" + viewer.Index, bx, by, 100 * u, buttonH, L("Confiar", "Trust"), "", active: viewer.Trusted, fs: 16) &&
-                    bridge?.Viewers.SetTrusted(viewer.Index, !viewer.Trusted) == true)
+                    Registro?.SetTrusted(viewer.Index, !viewer.Trusted) == true)
                     Notify(viewer.Trusted ? who + L(" ya no es de confianza", " is no longer trusted") : who + L(" es de confianza", " is trusted"), viewer.Trusted ? L("Puedes volver a limitarlo", "You can limit it again") : L("Lo recordamos y nunca se bloquea", "We remember it and it is never limited"), Good, 5);
             }
             ry += height + 6 * u;
@@ -446,7 +447,7 @@ internal sealed partial class DesktopView
             Tx(L("Llave …", "Key …") + keyId[^8..], cx + pad, ry + 6 * u + LineHeight(17), 13, false, Dim);
             if (Ui("trusted_remove_" + keyId, cx + cw - pad - 96 * u, ry + (rowH - 32 * u) / 2, 96 * u, 32 * u, L("Quitar", "Remove"), "", danger: true, fs: 16))
             {
-                if (bridge is not null) bridge.Viewers.ForgetTrusted(keyId); else ViewerTrust.SetTrusted(keyId, "", false);
+                if (Registro is { } registro) registro.ForgetTrusted(keyId); else ViewerTrust.SetTrusted(keyId, "", false);
                 Notify((name.Length > 0 ? name : L("Equipo", "Device")) + L(" ya no es de confianza", " is no longer trusted"), "", Good, 5);
             }
             ry += rowH + 6 * u;
@@ -528,7 +529,7 @@ internal sealed partial class DesktopView
         float hintH = TxWrap(Wrap(L("Toca el botón central para volver al juego", "Press the centre button to go back to the game"), 13, false, bw), x + pad, y + 10 * u + headerH + 3 * u, 13, false, Dim);
 
         var local = browser?.Link;
-        var pub = browser?.PublicLink;
+        var pub = Enlace(true);
         var rows = new List<(string Id, string Label, string Glyph, string Hint, bool Active, bool Danger, Action Do)>
         {
             ("show", L("Mostrar todo", "Show everything"), "eye", "H", false, false, () => hideText = false),
@@ -546,13 +547,13 @@ internal sealed partial class DesktopView
         if (usbSource?.SupportsVideoBitrate == true) rows.Add(("bitrate", "", "gauge", "", false, false, () => { }));
         if (local is not null)
         {
-            rows.Add(("openlocal", L("Abrir el enlace de casa", "Open the home link"), "ext", "", false, false, () => SystemUtil.OpenURL((browser?.SessionLink(local) ?? local).ToString())));
-            rows.Add(("copylocal", L("Copiar el enlace de casa", "Copy the home link"), "copy", "", false, false, () => { ImGui.SetClipboardText((browser?.SessionLink(local) ?? local).ToString()); Notify(L("Enlace copiado", "Link copied"), L("Quien lo tenga entra sin clave", "Whoever has it joins without a password"), Good, 3); }));
+            rows.Add(("openlocal", L("Abrir el enlace de casa", "Open the home link"), "ext", "", false, false, () => SystemUtil.OpenURL(EnlaceCompleto(local).ToString())));
+            rows.Add(("copylocal", L("Copiar el enlace de casa", "Copy the home link"), "copy", "", false, false, () => { ImGui.SetClipboardText(EnlaceCompleto(local).ToString()); Notify(L("Enlace copiado", "Link copied"), L("Quien lo tenga entra sin clave", "Whoever has it joins without a password"), Good, 3); }));
         }
         if (pub is not null)
         {
-            rows.Add(("openpublic", L("Abrir el enlace de internet", "Open the internet link"), "ext", "", false, false, () => SystemUtil.OpenURL((browser?.SessionLink(pub) ?? pub).ToString())));
-            rows.Add(("copypublic", L("Copiar el enlace de internet", "Copy the internet link"), "copy", "", false, false, () => { ImGui.SetClipboardText((browser?.SessionLink(pub) ?? pub).ToString()); Notify(L("Enlace copiado", "Link copied"), L("Quien lo tenga entra sin clave", "Whoever has it joins without a password"), Good, 3); }));
+            rows.Add(("openpublic", L("Abrir el enlace de internet", "Open the internet link"), "ext", "", false, false, () => SystemUtil.OpenURL(EnlaceCompleto(pub).ToString())));
+            rows.Add(("copypublic", L("Copiar el enlace de internet", "Copy the internet link"), "copy", "", false, false, () => { ImGui.SetClipboardText(EnlaceCompleto(pub).ToString()); Notify(L("Enlace copiado", "Link copied"), L("Quien lo tenga entra sin clave", "Whoever has it joins without a password"), Good, 3); }));
         }
         rows.Add(("disc", L("Desconectar", "Disconnect"), "power", "", false, true, UserDisconnect));
 
@@ -653,7 +654,7 @@ internal sealed partial class DesktopView
     {
         var (fps, received, rate, average, state, stateColor, codec) = LiveNumbers();
         var local = browser?.Link;
-        var pub = browser?.PublicLink;
+        var pub = Enlace(true);
         var rows = new List<(string Label, string Value, uint Color)>
         {
             (L("Conexión", "Connection"), state.Length > 0 ? state : L("Bien", "Good"), stateColor), (L("En pantalla", "On screen"), fps, White),
@@ -688,14 +689,14 @@ internal sealed partial class DesktopView
             Glyph(glyph, new Vector2(x + pad + 11 * u, cy), 22 * u, Soft);
             Tx(tag, x + pad + 30 * u, cy - 17 * u, 13, false, Dim);
             Tx(Sens(link.Authority), x + pad + 30 * u, cy - 2 * u, 18, true);
-            if (!Program.Options.StreamerMode) { bx -= 38 * u; if (Ui("info_qr_" + tag, bx, cy - bh / 2, 38 * u, bh, "QR", "qr", iconOnly: true)) { inviteOpen = true; inviteOutside = link == Enlace(true); infoOpen = false; } bx -= 6 * u; }
-            bx -= 38 * u; if (Ui("info_copy_" + tag, bx, cy - bh / 2, 38 * u, bh, "Copy", "copy", iconOnly: true)) { ImGui.SetClipboardText((browser?.SessionLink(link) ?? link).ToString()); Notify(L("Enlace copiado", "Link copied"), L("Quien lo tenga entra sin clave", "Whoever has it joins without a password"), Good, 3); }
+            if (!Program.Options.StreamerMode && !(EnlaceUnico && link == browser?.Link)) { bx -= 38 * u; if (Ui("info_qr_" + tag, bx, cy - bh / 2, 38 * u, bh, "QR", "qr", iconOnly: true)) { inviteOpen = true; inviteOutside = link == Enlace(true); infoOpen = false; } bx -= 6 * u; }
+            bx -= 38 * u; if (Ui("info_copy_" + tag, bx, cy - bh / 2, 38 * u, bh, "Copy", "copy", iconOnly: true)) { ImGui.SetClipboardText(EnlaceCompleto(link).ToString()); Notify(L("Enlace copiado", "Link copied"), L("Quien lo tenga entra sin clave", "Whoever has it joins without a password"), Good, 3); }
             bx -= 6 * u;
-            bx -= 38 * u; if (Ui("info_open_" + tag, bx, cy - bh / 2, 38 * u, bh, "Open", "ext", iconOnly: true)) SystemUtil.OpenURL((browser?.SessionLink(link) ?? link).ToString());
+            bx -= 38 * u; if (Ui("info_open_" + tag, bx, cy - bh / 2, 38 * u, bh, "Open", "ext", iconOnly: true)) SystemUtil.OpenURL(EnlaceCompleto(link).ToString());
             ry += linkH;
         }
         if (local is not null) LinkRow(L("En tu casa", "At home"), "wifi", local);
-        if (pub is not null) LinkRow(L("Por internet", "Over the internet"), "globe", pub);
+        if (pub is not null) LinkRow(EnlaceUnico ? L("En casa o por internet", "At home or over the internet") : L("Por internet", "Over the internet"), "globe", pub);
         if (links == 0) TxC(noLinks, x + pad, ry + rowH / 2, 17, false, Dim);
         // a click away from the card, or Esc, puts it away
         var mouse = ImGui.GetIO().MousePos;

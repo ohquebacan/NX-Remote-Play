@@ -107,7 +107,7 @@ internal sealed partial class DesktopView : View
     void UserDisconnect()
     {
         bool wasUsb = usbSession;
-        streamMenu = false;
+        streamMenu = false; OlvidaRespaldo();
         Disconnect();
         if (!wasUsb) return;
         usbHold = true; usbHoldUnplugged = false; usbManual = false;
@@ -118,6 +118,7 @@ internal sealed partial class DesktopView : View
     void OpenUsbByHand()
     {
         usbHold = false; usbHoldUnplugged = false; usbUnavailable = false; usbManual = true; driverTried = false;
+        usbInestable = false; usbCortes.Clear(); OlvidaRespaldo();
         usbError = ""; error = ""; nextScan = 0;
     }
     // A setting the console reads at connect time changed (1080p picture over USB): end the USB session and open the Switch again
@@ -175,6 +176,24 @@ internal sealed partial class DesktopView : View
         Owner.ApplyImguiSettings();
         SaveSettings();
         Notify(Program.Options.DesktopGamepad ? L("Mando encendido", "Controller on") : L("Mando apagado", "Controller off"), Program.Options.DesktopGamepad ? L("El de esta computadora juega en la Switch", "This computer's controller plays on the Switch") : L("Dejas libre tu puesto de jugador", "Your player place is free"), Program.Options.DesktopGamepad ? Good : AccentBlue, 3, group: "pad");
+    }
+    // Until a controller is played with, the keyboard plays. Its letters are then the game's, and the app's own shortcuts ask for Ctrl.
+    bool KeyboardPlays => player is not null && controller is { PadInUse: false } && Program.Options.DesktopGamepad && Program.Options.DesktopKeyboard;
+    // ...unless a page or window of the app is in front of the game.
+    bool KeyboardInGame => KeyboardPlays && !streamSettings && !modalOpen && !inviteOpen && !viewersOpen && !kbShown && !editShown;
+    bool? keyboardSaid;      // what the player was last told: true the keyboard plays, false a controller does
+    double keyboardSince;
+    void KeyboardTurn()
+    {
+        controller!.Keyboard = KeyboardInGame ? KeyboardPad.Read : null;
+        // Said only once it has settled.
+        if (KeyboardPlays == keyboardSaid) { keyboardSince = 0; return; }
+        if (keyboardSince == 0) keyboardSince = ImGui.GetTime();
+        if (ImGui.GetTime() - keyboardSince < 1.5) return;
+        bool? before = keyboardSaid;
+        keyboardSaid = KeyboardPlays; keyboardSince = 0;
+        if (KeyboardPlays) Notify(L("Juegas con el teclado", "You play with the keyboard"), L("WASD mueve, Espacio es A, Q y E son L y R", "WASD moves, Space is A, Q and E are L and R"), Good, 6, group: "pad");
+        else if (before == true && controller.PadInUse) Notify(L("Juegas con el mando", "You play with the controller"), L("El teclado vuelve a sus atajos", "The keyboard goes back to its shortcuts"), Good, 3, group: "pad");
     }
     // The controller's Guide button handed the controller to this interface (or took it back for the Switch).
     void SetAppControl(bool on, bool announce)
@@ -267,13 +286,14 @@ internal sealed partial class DesktopView : View
             try { StopRecording(); } catch (Exception ex) { error = L("La grabación no se pudo terminar: ", "The recording could not finish: ") + ex.Message; }
         }
         player?.Destroy(Math.Max(0, DisconnectBudgetMilliseconds - (int)budget.ElapsedMilliseconds)); player = null;
-        session?.Dispose(); session = null; punch = null;
+        session?.Dispose(); session = null; punch = null; puestos = null;
         status = "Ready";
         rotation = 0; streamMenu = false; infoOpen = inviteOpen = viewersOpen = upscaleOpen = false;
         nextScan = ImGui.GetTime() + 2;
     }
     void BeginConnection(Func<CancellationTokenSource, Task<PlayerManager>> connect, bool viaUsb)
     {
+        if (viaUsb) usbDesde = ImGui.GetTime(); else wifiEn = 0;
         error = ""; usbSession = viaUsb; focusPending = true;   // the connecting screen's Cancel takes the focus
         session = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         session.CancelAfter(65000);
@@ -353,6 +373,7 @@ internal sealed partial class DesktopView : View
     }
     void Poll()
     {
+        PollRespaldo();
         if (recorder?.Failure is { } recordingFailure)
         {
             StopRecording();
@@ -374,6 +395,7 @@ internal sealed partial class DesktopView : View
                     if (generation != current || player is null) return;
                     bool wasUsb = usbSession;
                     Disconnect();
+                    if (wasUsb && CorteUsb()) return;
                     if (wasUsb)
                     {
                         error = "";
@@ -413,11 +435,12 @@ internal sealed partial class DesktopView : View
                             if (generation != current || player is null) return;
                             error = "";
                             Notify(L("Ya volvió", "It's back"), L("Sigue jugando", "Keep playing"), Good, 3, group: "usb", top: true);
-                            status = bridge?.Online == true ? "Bridge Mode • " + usbSource!.SessionId
+                            status = bridge?.Available == true ? "Bridge Mode • " + usbSource!.SessionId
                                 : browser is not null ? "USB • Browser sharing ready" : "USB Viewer";
                         });
                     };
                 }
+                if (usbSession) usbSala = Codigo(); else wifiIntentos = 0;
                 if (usbSession) { usbVideoMeter = new VideoBitrateMeter(); manager.OnMediaPacket += usbVideoMeter.Observe; }
                 try { player = new PlayerCore(manager, false); player.ResolutionChanged(); player.Start(); }
                 catch { manager.Dispose(); throw; }
@@ -432,27 +455,32 @@ internal sealed partial class DesktopView : View
                     bridgeStarting = Task.Run(async () =>
                     {
                         // A console with no owner key yet gets one automatically the first time it is plugged in.
+                        try
+                        {
                         if (source.CanEnroll)
                             await OwnerKeyEnrollment.Run(source, server, token, text => Owner.PostAction(() => { if (generation == current && player is not null) status = text; }));
                         var destination = Uri.TryCreate(server.Trim(), UriKind.Absolute, out var secure) && secure.Scheme == "https" ? secure : NativeOwnerClient.ParseAddress(server);
-                        var addresses = await Dns.GetHostAddressesAsync(destination.Host, AddressFamily.InterNetwork, token);
-                        if (addresses.Length == 0) throw new Exception("Bridge server has no IPv4 address.");
+                        await Dns.GetHostAddressesAsync(destination.Host, AddressFamily.InterNetwork, token);
+                        }
+                        // Without the server the room still opens for guests who join with the code directly.
+                        catch (Exception ex) when (Program.Options.DirectConnection && !token.IsCancellationRequested) { Program.LogError("bridge", "server: " + ex.GetBaseException().Message); }
                         using var routeSocket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
-                        routeSocket.Connect(addresses[0], destination.Port);
+                        try { routeSocket.Connect(IPAddress.Parse("1.1.1.1"), 53); } catch (SocketException) { routeSocket.Bind(new IPEndPoint(IPAddress.Loopback, 0)); }   // sends nothing: asks which address this computer uses
                         var address = ((IPEndPoint)routeSocket.LocalEndPoint!).Address;
                         var next = new DesktopBridgeSession(source, manager, server, address, new RTCConfiguration(), token);
                         next.Status += text => Owner.PostAction(() => { if (generation == current && player is not null) status = text; });
                         return next;
                     }, token);
                 }
-                else if (usbSession) error = L("Todavía no se puede invitar. Actualiza Juego remoto en la Switch.", "Inviting isn't available yet. Update Remote Play on the Switch.");
+                else if (usbSession) error = L("Todavía no se puede invitar. Actualiza OQB Remote Play en la Switch.", "Inviting isn't available yet. Update OQB Remote Play on the Switch.");
                 if (manager.InputSink is { SupportsInput: true } input)
                 {
                     controller = new PunchController(input);
                     Program.ControllerInputForwardingActive = Program.Options.DesktopGamepad;
                     Owner.ApplyImguiSettings();
                 }
-                if (usbSession && bridgeStarting is null) StartBrowser(manager);
+                // With the Switch in this same home, the page with the ID and password works right away, as it does by cable.
+                if (usbSession ? bridgeStarting is null : punch!.Route == "Local network") StartBrowser(manager);
             }
             catch (Exception ex)
             {
@@ -463,7 +491,10 @@ internal sealed partial class DesktopView : View
                     loggedConnectFailure = reason; loggedConnectFailureAt = Environment.TickCount64;
                     Program.LogError("connect", (usbSession ? "USB: " : "network: ") + ex);
                 }
-                Disconnect(); error = ex is OperationCanceledException ? L("La conexión se canceló o tardó demasiado.", "The connection was cancelled or took too long.") : ex.Message;
+                bool cutUsb = usbSession, cancelled = ex is OperationCanceledException;
+                Disconnect();
+                if (!cancelled && (cutUsb ? CorteUsb() : ReintentaWifi())) return;
+                error = ex is OperationCanceledException ? L("La conexión se canceló o tardó demasiado.", "The connection was cancelled or took too long.") : ex.Message;
             }
         }
         if (bridgeStarting?.IsCompleted == true)
@@ -473,7 +504,7 @@ internal sealed partial class DesktopView : View
             {
                 bridge = started.GetAwaiter().GetResult();
                 controller?.Dispose(); controller = new PunchController(bridge.Input);
-                status = bridge.Online ? "Bridge Mode • " + usbSource!.SessionId : "USB Viewer: connecting bridge";
+                status = bridge.Available ? "Bridge Mode • " + usbSource!.SessionId : "USB Viewer: connecting bridge";
             }
             catch (Exception ex) { status = "USB Viewer"; error = L("No se pudo abrir la sala: ", "The room could not open: ") + Tr(ex.GetBaseException().Message); }
             if (player is not null) StartBrowser(player.Manager);
@@ -485,15 +516,19 @@ internal sealed partial class DesktopView : View
             {
                 browser = started.GetAwaiter().GetResult();
                 controller?.Dispose(); controller = new PunchController(browser.Input);
-                status = bridge?.Online == true ? "Bridge Mode • " + usbSource!.SessionId : "USB • Browser sharing ready";
+                if (usbSession) status = bridge?.Available == true ? "Bridge Mode • " + usbSource!.SessionId : "USB • Browser sharing ready";
             }
-            catch (Exception ex) { error = L("No se puede jugar desde el navegador: ", "Playing from a browser isn't available: ") + Tr(ex.GetBaseException().Message); }
+            // Opened by itself, nobody is waiting for it: Invitar tries again and says why.
+            catch (Exception ex) when (!usbSession && !inviteOpen) { Program.LogError("browser", ex.GetBaseException().Message); }
+            catch (Exception ex) { enlaceFallo = true; error = L("No se puede jugar desde el navegador: ", "Playing from a browser isn't available: ") + Tr(ex.GetBaseException().Message); }
         }
+        NombreEnSala();
         if (browser is not null && !browser.Active)
         {
             _ = browser.DisposeAsync().AsTask().ContinueWith(t => _ = t.Exception, TaskScheduler.Default); browser = null; // never block the UI thread on the shutdown (three-second rule)
-            controller?.Dispose(); controller = bridge is not null ? new PunchController(bridge.Input) : usbSource is not null ? new PunchController(usbSource) : null;
-            Notify(L("Se cerró la entrada por navegador", "Browser access closed"), L("Vuelve a conectar el USB para abrirla", "Reconnect USB to open it again"), Warn, 6, group: "usb", top: true);
+            controller?.Dispose(); controller = bridge is not null ? new PunchController(bridge.Input) : usbSource is not null ? new PunchController(usbSource) : punch is not null ? new PunchController(punch) : null;
+            enlaceFallo = true;
+            Notify(L("Se cerró la entrada por navegador", "Browser access closed"), usbSession ? L("Vuelve a conectar el USB para abrirla", "Reconnect USB to open it again") : L("Toca Invitar para abrirla otra vez", "Choose Invite to open it again"), Warn, 6, group: "usb", top: true);
         }
         if (scanning?.IsCompleted == true)
         {
@@ -504,7 +539,7 @@ internal sealed partial class DesktopView : View
                 bool busy = usbSession && (player is not null || connecting is not null);
                 if (device is not null)
                 {
-                    bool open = !busy && (usbManual || autoUsb && (!usbHold || usbHoldUnplugged));
+                    bool open = !busy && (usbManual || autoUsb && !usbInestable && (!usbHold || usbHoldUnplugged));
                     if (!open) { device.Dispose(); if (busy) usbManual = false; }
                     else
                     {
@@ -562,13 +597,24 @@ internal sealed partial class DesktopView : View
             }, lifetime.Token);
     }
 
+    // The browser's way in opens with the session by USB and with a Switch in this same home. In a room joined over the internet, which may be
+    // someone else's, it opens when Invitar is chosen, never by itself.
+    bool enlaceFallo;   // it could not open: not tried again until the invitation is opened again
     void StartBrowser(StreamManager manager)
     {
-        if (!Program.Options.DesktopBrowserSharing || usbSource is null || browserStarting is not null || browser is not null) return;
-        browserStarting = DesktopBrowserSession.Start(usbSource, manager, Program.Options.DesktopBrowserPort,
-            bridgeLifetime!.Token, bridge?.Input, server, Program.Options.DesktopBrowserPublicSharing,
+        IInputSink? source = usbSession ? usbSource : punch;
+        if (!Program.Options.DesktopBrowserSharing || source is null || session is null || browserStarting is not null || browser is not null) return;
+        bridgeLifetime ??= CancellationTokenSource.CreateLinkedTokenSource(session.Token);
+        var (code, pass) = Codigo();
+        if (!usbSession && punch is { Console: { } console } first && Core.ServerAddress.TryParse(Program.Options.LastRelayServer, out var host, out int hostPort))
+            source = puestos = new OwnPlaces(first, console, token => new PunchSource(host, hostPort, code, pass,
+                new StreamingOptions(), token),
+                index => browser?.Viewers.Kick(index), bridgeLifetime.Token);
+        browserStarting = DesktopBrowserSession.Start(source, code, pass, manager, Program.Options.DesktopBrowserPort,
+            bridgeLifetime.Token, bridge?.Input, server, Program.Options.DesktopBrowserPublicSharing,
             Program.Options.DesktopBrowserRouterMapping, Program.Options.DesktopBrowserMediaPort, Program.Options.DesktopBrowserCertificatePath,
-            Program.Options.DesktopBrowserAutomaticCertificate, Program.Options.DesktopBrowserCertificateAgreementAccepted, bridge?.Viewers);
+            Program.Options.DesktopBrowserAutomaticCertificate, Program.Options.DesktopBrowserCertificateAgreementAccepted, bridge?.Viewers,
+            !usbSession && Program.Options.DirectConnection ? Program.Options.DirectNetworks : null);
     }
     // The size of a text in the shared menus' own units (Tx, Ui and the cards over the stream): made for the old typeface, so scaled.
     const float Nominal = .76f;
@@ -623,7 +669,7 @@ internal sealed partial class DesktopView : View
         ImGui.SetNextWindowPos(Vector2.Zero); ImGui.SetNextWindowSize(size);
         ImGui.PushStyleColor(ImGuiCol.WindowBg, new Vector4(0, 0, 0, 0));
         ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, 0);
-        ImGui.Begin("NX Remote Play", ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoScrollbar);
+        ImGui.Begin("OQB Remote Play", ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoScrollbar);
         ImGui.PopStyleVar();
         ImGui.PopStyleColor(); draw = ImGui.GetWindowDrawList();
         PollFolderPick();
@@ -634,6 +680,7 @@ internal sealed partial class DesktopView : View
             if (controller is not null)
             {
                 controller.GuideMode = Program.Options.GuideButton;
+                KeyboardTurn();
                 controller.Poll(ImGui.GetTime(), Program.Options.DesktopGamepad);
                 if (controller.AppControl != appControlOn) SetAppControl(controller.AppControl, true);
             }
@@ -683,6 +730,10 @@ internal sealed partial class DesktopView : View
             controller.Touch(pressed, (ushort)Math.Clamp((int)(x * 1280), 0, 1279), (ushort)Math.Clamp((int)(y * 720), 0, 719));
         }
         DrawHoverHint();
+        // While it plays, Space, Enter and the arrows must not press the buttons of this window.
+        if (KeyboardInGame) ImGui.GetIO().ConfigFlags &= ~ImGuiConfigFlags.NavEnableKeyboard;
+        else ImGui.GetIO().ConfigFlags |= ImGuiConfigFlags.NavEnableKeyboard;
+        if (player is null) keyboardSaid = null;
         ImGui.End();
     }
     // Once per start, outside a stream: tells the user a newer release is on GitHub.
@@ -864,6 +915,7 @@ internal sealed partial class DesktopView : View
     public override void OnKeyPressed(SDL2.SDL.SDL_Keysym key)
     {
         // H works even when the other player hotkeys are disabled: hide/show all text over the stream.
+        if (KeyboardInGame && (key.mod & SDL2.SDL.SDL_Keymod.KMOD_CTRL) == 0) return;
         if (player is not null && key.sym == SDL2.SDL.SDL_Keycode.SDLK_h) { hideText = !hideText; return; }
         if (player is null || !Program.Options.PlayerHotkeys) return;
         HandlePlayerKey(key.sym);

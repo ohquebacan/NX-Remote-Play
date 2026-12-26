@@ -3,11 +3,11 @@
 	<PropertyGroup>
 		<TargetFramework>net9.0</TargetFramework>
 		<Platforms>AnyCPU</Platforms>
-		<AssemblyName>NX-Remote-Play</AssemblyName>
+		<AssemblyName>OQB-Remote-Play</AssemblyName>
 		<Description>https://nxremoteplay.com</Description>
-		<Authors>NX-Remote-Play</Authors>
-		<Product>NX Remote Play</Product>
-		<AssemblyTitle>NX Remote Play</AssemblyTitle>
+		<Authors>OQB, ElectroTamp</Authors>
+		<Product>OQB Remote Play</Product>
+		<AssemblyTitle>OQB Remote Play</AssemblyTitle>
 		<Company />
 		<PackageProjectUrl>https://nxremoteplay.com</PackageProjectUrl>
 		<RepositoryUrl>https://nxremoteplay.com</RepositoryUrl>

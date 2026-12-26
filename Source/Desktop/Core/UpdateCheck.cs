@@ -13,6 +13,7 @@ internal static class UpdateCheck
 {
     // The Mac and Windows apps with this interface are published in the OH! QUE BACAN fork, not in the original project.
     const string Repository = "ohquebacan/NX-Remote-Play";
+    internal const string ProjectPage = "https://github.com/" + Repository;
     public static readonly string ReleasesPage = $"https://github.com/{Repository}/releases";
     public static readonly string ReleasesPageLabel = $"github.com/{Repository}/releases";
     static readonly string ReleasesApi = $"https://api.github.com/repos/{Repository}/releases?per_page=10";
@@ -25,7 +26,7 @@ internal static class UpdateCheck
     public static string Latest = "";
 
     // Number of this OH! QUE BACAN edition: the N of the "+oqb.N" at the end of its release tag. Raise it with every release.
-    const int Edition = 3;
+    const int Edition = 4;
     public static string Version { get; } = RunningVersion();
     public static string FullVersion => $"{Version}+oqb.{Edition}";
     // Ends every rendezvous-server command so the server can refuse versions it no longer accepts.

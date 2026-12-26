@@ -7,6 +7,7 @@
 #include "ViewerName.hpp"
 #include "DeviceId.hpp"
 #include "DeviceKey.hpp"
+#include "Directo.hpp"
 
 #include <switch.h>
 #include <switch/crypto/sha256.h>
@@ -24,6 +25,8 @@
 #include <chrono>
 #include <cstring>
 #include <deque>
+#include <functional>
+#include <memory>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -58,6 +61,9 @@ constexpr size_t MaxQueuedFrames = 90;
 std::thread g_worker;
 std::atomic<bool> g_cancel{false};
 std::atomic<int> g_sock{-1}; // the punched socket while streaming
+// A session that came in without a server runs inside a tunnel (Directo.hpp), which is not a system socket: it goes by this number.
+constexpr int SocketTunel = 0x0d1ec70;
+std::shared_ptr<Directo::Tunel> g_tunel; // set and cleared by the worker, under g_sendMutex
 std::mutex g_sendMutex;
 
 // connection ticket from "PUNCHJOIN2" ("OK <host> <ticket>"). Sent to the console in the Reserved
@@ -220,9 +226,31 @@ bool ResolveIPv4(const std::string &host, uint16_t port, sockaddr_in &out)
 // A server given by NAME is resolved on the worker thread (Dns::ResolveBlocking); empty when it was an IPv4 literal.
 static std::string g_serverName;
 
+void CloseSession(int s)
+{
+    if (s == SocketTunel)
+        g_tunel.reset();
+    else
+        close(s);
+}
+
 bool RecvExact(int s, uint8_t *buf, size_t n)
 {
     size_t got = 0;
+    if (s == SocketTunel)
+    {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+        while (got < n && !Cancelled() && std::chrono::steady_clock::now() < deadline)
+        {
+            const long r = g_tunel->Lee(buf + got, n - got);
+            if (r < 0)
+                return false;
+            got += (size_t)r;
+            if (!r)
+                g_tunel->Bombea(20, nullptr);
+        }
+        return got == n;
+    }
     while (got < n)
     {
         if (Cancelled())
@@ -245,6 +273,8 @@ bool RecvExact(int s, uint8_t *buf, size_t n)
 
 bool SendAll(int s, const uint8_t *buf, size_t n)
 {
+    if (s == SocketTunel)
+        return g_tunel && g_tunel->Escribe(buf, n);
     size_t sent = 0;
     while (sent < n)
     {
@@ -347,7 +377,8 @@ std::string LanNonce()
 // Result of a LAN attempt: >= 0 = an authenticated, connected socket ready for the NxRemotePlay
 // handshake; -1 = nobody answered (fall back to the server); -2 = a console answered but the
 // password was wrong (error already reported).
-int TryLan(const std::string &id, const std::string &pw)
+// `answered` = the other side already answered without a server: no need to go on asking address by address.
+int TryLan(const std::string &id, const std::string &pw, const std::function<bool()> &answered)
 {
     int udp = socket(AF_INET, SOCK_DGRAM, 0);
     if (udp < 0)
@@ -406,12 +437,12 @@ int TryLan(const std::string &id, const std::string &pw)
     }
     // nobody answered the broadcasts - ask every address of our /24 directly (broadcast
     // frames are filtered/not forwarded on some networks; unicast still works).
-    if (!found && !busy && ownAddr != 0 && !Cancelled())
+    if (!found && !busy && ownAddr != 0 && !Cancelled() && !answered())
     {
         uint8_t o[4];
         memcpy(o, &ownAddr, 4); // bytes in network order: o[0].o[1].o[2].o[3]
         Log("LAN: no broadcast answer - sweeping the local /24");
-        for (int h = 1; h <= 254; h++)
+        for (int h = 1; h <= 254 && !Cancelled() && !answered(); h++)
         {
             if (h == o[3])
                 continue;
@@ -422,7 +453,7 @@ int TryLan(const std::string &id, const std::string &pw)
             memcpy(&to.sin_addr.s_addr, b, 4);
             sendto(udp, discover.data(), discover.size(), 0, (const sockaddr *)&to, sizeof(to));
         }
-        for (int i = 0; i < 6 && !found && !busy && !Cancelled(); i++) // ~1.5 s (250 ms timeouts)
+        for (int i = 0; i < 6 && !found && !busy && !Cancelled() && !answered(); i++) // ~1.5 s (250 ms timeouts)
         {
             char buf[96] = {};
             sockaddr_in from{};
@@ -500,10 +531,11 @@ int TryLan(const std::string &id, const std::string &pw)
 // ---- NxRemotePlay handshake + stream over an established, authenticated socket -----------------
 void RunSession(int s, const std::string &via, const sockaddr_in &server)
 {
-    int one = 1;
-    setsockopt(s, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
-    SetTimeouts(s, 15000);
+    if (s != SocketTunel)
     {
+        int one = 1;
+        setsockopt(s, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+        SetTimeouts(s, 15000);
         int rcvBuf = 0;
         socklen_t rcvLen = sizeof(rcvBuf);
         if (getsockopt(s, SOL_SOCKET, SO_RCVBUF, &rcvBuf, &rcvLen) == 0)
@@ -529,7 +561,7 @@ void RunSession(int s, const std::string &via, const sockaddr_in &server)
     }
     if (!RecvExact(s, hello, sizeof(hello)))
     {
-        close(s);
+        CloseSession(s);
         if (Cancelled())
             return;
         return Fail("Video: never received hello from the console.");
@@ -537,7 +569,7 @@ void RunSession(int s, const std::string &via, const sockaddr_in &server)
     Log(std::string("Video: hello = ") + std::string((const char *)hello, strnlen((const char *)hello, sizeof(hello))));
     if (!SendAll(s, request, sizeof(request)) || !RecvExact(s, response, sizeof(response)))
     {
-        close(s);
+        CloseSession(s);
         if (Cancelled())
             return;
         return Fail("Video: never received the handshake response from the console.");
@@ -545,7 +577,7 @@ void RunSession(int s, const std::string &via, const sockaddr_in &server)
     uint32_t code = response[0] | (response[1] << 8) | (response[2] << 16) | ((uint32_t)response[3] << 24);
     if (code != 6)
     {
-        close(s);
+        CloseSession(s);
         return Fail("Video: the console rejected the handshake (code " + std::to_string(code) + ").");
     }
     const auto responseU32 = [&](int at) {
@@ -601,57 +633,23 @@ void RunSession(int s, const std::string &via, const sockaddr_in &server)
     g_sock.store(-1);
     {
         std::lock_guard<std::mutex> lock(g_sendMutex);
-        close(s);
+        CloseSession(s);
     }
     if (Cancelled())
         return;
     Fail("The connection to the console ended.");
 }
 
-void Worker(sockaddr_in server, std::string id, std::string pw, bool tryLan)
+// The way through the server: it introduces both sides, which then connect to each other. Returns why it failed, or nothing when there was
+// a session or it was cancelled. `answered` = the other side answered without the server meanwhile.
+std::string ThroughServer(sockaddr_in server, const std::string &id, const std::string &pw, const std::function<bool()> &answered)
 {
     const uint16_t localPort = (uint16_t)(20000 + (int)(armGetSystemTick() % 40000));
-
-    // A server given by NAME is resolved first, here on the worker thread (never on the UI thread); if the lookup
-    // fails the same-network search below still runs and the server step reports the lookup failure.
-    if (!g_serverName.empty())
-    {
-        uint32_t ip = 0;
-        if (Dns::ResolveBlocking(g_serverName, ip))
-        {
-            server.sin_family = AF_INET;
-            server.sin_addr.s_addr = ip;
-            Log("Server " + g_serverName + " -> " + inet_ntoa(server.sin_addr));
-        }
-        else
-            server = sockaddr_in{};
-    }
-
-    // 0. same network? (no server needed, and the only thing that works when both Switches sit
-    //    behind one router) - a couple of seconds, then on to the server path.
-    if (tryLan)
-    {
-        Say("Looking for the Switch on this network...");
-        int lan = TryLan(id, pw);
-        if (lan >= 0)
-        {
-            {
-                std::lock_guard<std::mutex> lock(g_mutex);
-                g_peerDescription = "local network";
-            }
-            SetState(State::Handshaking);
-            return RunSession(lan, "LAN", server);
-        }
-        if (lan == -2 || Cancelled())
-            return;
-        Log("LAN: no console answered - trying the server");
-        Say("Contacting the server...");
-    }
     if (server.sin_family == 0 && !g_serverName.empty())
-        return Fail("Couldn't look up the server name '" + g_serverName +
+        return std::string("Couldn't look up the server name '" + g_serverName +
                     "'. Check the connection and the server address in Settings.");
     if (server.sin_family == 0)
-        return Fail(
+        return std::string(
             "No Switch answered on this network, and the server address isn't valid. Use an IP address or a name, like play.nxremoteplay.com or 203.0.113.5:7921.");
 
     // 1. wake the console
@@ -659,10 +657,10 @@ void Worker(sockaddr_in server, std::string id, std::string pw, bool tryLan)
     std::string wake = SendWake(server, id, pw);
     Log("PUNCHWAKE: server replied '" + wake + "'");
     if (wake == "ERR NOTFOUND")
-        return Fail(
+        return std::string(
             "No console is registered with that Session ID and Password. Check them on the Switch's Host screen.");
     if (wake == "no reply" || wake == "no socket")
-        return Fail("Couldn't reach the server. Check the server address in Settings and that the server is running.");
+        return std::string("Couldn't reach the server. Check the server address in Settings and that the server is running.");
 
     // 2. PUNCHJOIN until the console has registered for the punch (it picks the wake up on its
     //    next REFRESH, <= 30 s, so keep trying comfortably longer than that).
@@ -677,7 +675,9 @@ void Worker(sockaddr_in server, std::string id, std::string pw, bool tryLan)
     while (std::chrono::steady_clock::now() < joinDeadline)
     {
         if (Cancelled())
-            return;
+            return "";
+        if (answered())
+            return "Couldn't connect to the Switch. The network in use may be blocking direct connections - try a different network or mobile data.";
         ++attempt;
         // Waiting retries (host not registered yet) use a fresh local port: re-binding the port the
         // previous attempt just closed can fail instantly while that connection is still winding down.
@@ -689,7 +689,7 @@ void Worker(sockaddr_in server, std::string id, std::string pw, bool tryLan)
             Log("Attempt " + std::to_string(attempt) + ": couldn't bind local port " + std::to_string(joinPort) +
                 " (errno " + std::to_string(errno) + ")");
             if (attempt == 1)
-                return Fail("Couldn't open a local socket.");
+                return std::string("Couldn't open a local socket.");
             ++connectFailures;
             lastFailErrno = errno;
             for (int i = 0; i < 15 && !Cancelled(); i++)
@@ -701,7 +701,7 @@ void Worker(sockaddr_in server, std::string id, std::string pw, bool tryLan)
         {
             close(r);
             if (Cancelled())
-                return;
+                return "";
             const int err = g_lastConnectErrno;
             const long long ms =
                 std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - connectStart)
@@ -712,7 +712,7 @@ void Worker(sockaddr_in server, std::string id, std::string pw, bool tryLan)
             // the very first connect failing means the server really can't be reached; once it has
             // answered, a failed retry is a local hiccup - keep waiting for the host instead.
             if (attempt == 1)
-                return Fail(
+                return std::string(
                     "Couldn't reach the server (TCP). Check the server address and that TCP is allowed through.");
             ++connectFailures;
             lastFailErrno = err;
@@ -742,14 +742,14 @@ void Worker(sockaddr_in server, std::string id, std::string pw, bool tryLan)
             svcSleepThread(100ULL * 1000 * 1000); // 1.5 s
     }
     if (Cancelled())
-        return;
+        return "";
     Log("Server replied: " + RedactTicketReply(reply));
     if (reply.rfind("OK ", 0) != 0)
     {
         if (reply.empty() && connectFailures > 0)
-            return Fail("Couldn't reach the server (TCP) after the first attempt (errno " +
+            return std::string("Couldn't reach the server (TCP) after the first attempt (errno " +
                         std::to_string(lastFailErrno) + "). Check the server address and that TCP is allowed through.");
-        return Fail(
+        return std::string(
             "The console didn't answer. Make sure it's on with Hosting enabled, and not already connected to another device.");
     }
 
@@ -796,7 +796,7 @@ void Worker(sockaddr_in server, std::string id, std::string pw, bool tryLan)
     sockaddr_in consoleAddr{};
     if (colon == std::string::npos ||
         !ResolveIPv4(hostAddr.substr(0, colon), (uint16_t)atoi(hostAddr.c_str() + colon + 1), consoleAddr))
-        return Fail("Couldn't parse the console's address '" + hostAddr + "'.");
+        return std::string("Couldn't parse the console's address '" + hostAddr + "'.");
 
     {
         std::lock_guard<std::mutex> lock(g_mutex);
@@ -810,17 +810,110 @@ void Worker(sockaddr_in server, std::string id, std::string pw, bool tryLan)
     Log("Punching toward " + hostAddr + " from local port " + std::to_string(joinPort) + "...");
     int s = MakeBoundTcp(joinPort);
     if (s < 0)
-        return Fail("Couldn't open a local socket for the direct connection.");
+        return std::string("Couldn't open a local socket for the direct connection.");
     if (!ConnectTimeout(s, consoleAddr, 15000))
     {
         close(s);
         if (Cancelled())
-            return;
-        return Fail(
+            return "";
+        return std::string(
             "Couldn't connect to the Switch. The network in use may be blocking direct connections - try a different network or mobile data.");
     }
     Log("PUNCH SUCCEEDED - direct connection to " + hostAddr + " established.");
     RunSession(s, "internet", server);
+    return "";
+}
+
+
+void Worker(sockaddr_in server, std::string id, std::string pw, bool tryLan)
+{
+    // Knocks through the public networks while the local one is searched, so it adds little to the wait.
+    Directo::Invitado directo(id, pw, [](const std::string &line) { Log(line); });
+    const auto answered = [&] { return directo.Espera(0, g_cancel) != Directo::Invitado::Respuesta::Nada; };
+    bool unreachable = false; // answered, but no direct way exists between the two connections
+    // True once this attempt is over: there was a session, the room is full, or it was cancelled.
+    const auto enterDirect = [&](int wait) {
+        const auto answer = directo.Espera(wait, g_cancel);
+        if (Cancelled())
+            return true;
+        if (answer == Directo::Invitado::Respuesta::Nada)
+            return false;
+        if (answer == Directo::Invitado::Respuesta::Lleno)
+        {
+            Fail("The console is already connected to another device.");
+            return true;
+        }
+        Say("Connecting to the Switch...");
+        auto tunnel = directo.Conecta(g_cancel);
+        if (!tunnel)
+        {
+            Log("Direct: the two connections could not reach each other");
+            unreachable = true;
+            return Cancelled();
+        }
+        Log("Direct: connected through " + tunnel->Camino());
+        {
+            std::lock_guard<std::mutex> lock(g_sendMutex);
+            g_tunel = std::move(tunnel);
+        }
+        {
+            std::lock_guard<std::mutex> lock(g_mutex);
+            g_peerDescription = "direct";
+        }
+        SetState(State::Handshaking);
+        RunSession(SocketTunel, "direct", sockaddr_in{});
+        return true;
+    };
+
+    // A server given by NAME is resolved first, here on the worker thread (never on the UI thread); if the lookup
+    // fails the same-network search below still runs and the server step reports the lookup failure.
+    if (!g_serverName.empty())
+    {
+        uint32_t ip = 0;
+        if (Dns::ResolveBlocking(g_serverName, ip))
+        {
+            server.sin_family = AF_INET;
+            server.sin_addr.s_addr = ip;
+            Log("Server " + g_serverName + " -> " + inet_ntoa(server.sin_addr));
+        }
+        else
+            server = sockaddr_in{};
+    }
+
+    // 0. same network? (no server needed, and the only thing that works when both Switches sit
+    //    behind one router) - a couple of seconds, then on to the server path.
+    if (tryLan)
+    {
+        Say("Looking for the Switch on this network...");
+        int lan = TryLan(id, pw, answered);
+        if (lan >= 0)
+        {
+            {
+                std::lock_guard<std::mutex> lock(g_mutex);
+                g_peerDescription = "local network";
+            }
+            SetState(State::Handshaking);
+            return RunSession(lan, "LAN", server);
+        }
+        if (lan == -2 || Cancelled())
+            return;
+        Log("LAN: no console answered");
+    }
+    if (enterDirect(3500))
+        return;
+    // Nobody answered the code directly (a console on its own, or an older app): the server introduces them, as before.
+    Say("Contacting the server...");
+    const std::string why = ThroughServer(server, id, pw, answered);
+    if (why.empty() || Cancelled())
+        return;
+    Log("Server: " + why);
+    // A direct answer is still possible, and the only way when the server is down.
+    if (!enterDirect(why.rfind("No console is registered", 0) == 0 ? 5000 : 8000))
+        // Without the server, the direct attempt is what knows best; and nobody can say whether that room exists, so the server is not what to blame.
+        Fail(unreachable ? "Couldn't connect to the Switch. The network in use may be blocking direct connections - try a different network or mobile data."
+             : why.rfind("Couldn't reach the server", 0) == 0 || why.rfind("Couldn't look up", 0) == 0 || why.rfind("No Switch answered", 0) == 0
+                 ? "Nobody answered that ID and password. Check them, and that the room is open on the other side."
+                 : why);
 }
 
 void JoinWorker()
@@ -1058,8 +1151,8 @@ void Disconnect()
 {
     g_cancel.store(true);
     int s = g_sock.load();
-    if (s >= 0)
-        shutdown(s, SHUT_RDWR); // unblocks the worker's recv
+    if (s >= 0 && s != SocketTunel)
+        shutdown(s, SHUT_RDWR); // unblocks the worker's recv; the tunnel's looks at g_cancel by itself
     JoinWorker();
     g_sock.store(-1);
     {

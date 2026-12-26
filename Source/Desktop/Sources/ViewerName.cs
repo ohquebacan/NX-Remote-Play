@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 
 namespace NxRemotePlay.Client.Sources;
@@ -30,6 +32,16 @@ internal static class ViewerName
 
     // This computer's name unless the user chose another one in Settings.
     internal static string Local() => Clean(Program.Options.ViewerNickname) is { Length: > 0 } chosen ? chosen : Clean(Environment.MachineName);
+
+    // The same, with who plays through this computer: "Mac + iPhone". They share its place on the console, so its room lists them together.
+    internal static string With(IReadOnlyList<string> guests)
+    {
+        if (guests.Count == 0) return Local();
+        string own = Clean(Program.Options.ViewerNickname) is { Length: > 0 } chosen ? chosen : OperatingSystem.IsMacOS() ? "Mac" : "PC";
+        string all = string.Concat(guests.Select(g => " + " + (g.Length > 14 ? g[..14].TrimEnd() : g)));
+        if (guests.Count > 1 && Math.Min(own.Length, 7) + all.Length > MaxChars) all = " + " + guests.Count;
+        return (own.Length + all.Length > MaxChars ? own[..(MaxChars - all.Length)].TrimEnd(' ', '-') : own) + all;
+    }
 
     internal static byte[] Packet(string name)
     {

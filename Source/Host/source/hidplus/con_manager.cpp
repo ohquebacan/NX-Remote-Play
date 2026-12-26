@@ -5,7 +5,18 @@
 
 // Some of the code comes from hid-mitm
 
-int FakeController::initialize(u16 conDeviceType)
+// Body and grips of each player's pad, the same colours the computer's app gives the places (GUI/DesktopOqb.cs, Jugador).
+static const struct
+{
+    u32 body, grips;
+} g_playerColors[] = {
+    {(u32)RGBA8_MAXALPHA(0x5C, 0xC8, 0xFF), (u32)RGBA8_MAXALPHA(0x1E, 0x8F, 0xD6)}, // light blue
+    {(u32)RGBA8_MAXALPHA(0xFF, 0x7A, 0xB8), (u32)RGBA8_MAXALPHA(0xE0, 0x3A, 0x8A)}, // pink
+    {(u32)RGBA8_MAXALPHA(0xB3, 0x9B, 0xFF), (u32)RGBA8_MAXALPHA(0x7A, 0x5C, 0xE0)}, // purple
+    {(u32)RGBA8_MAXALPHA(0x9D, 0xEA, 0x9A), (u32)RGBA8_MAXALPHA(0x4C, 0xB8, 0x4A)}, // green
+};
+
+int FakeController::initialize(u16 conDeviceType, int player)
 {
     if (isInitialized)
         return 0;
@@ -29,12 +40,13 @@ int FakeController::initialize(u16 conDeviceType)
     }
 
     // Set the controller colors. The grip colors are for Pro-Controller on [9.0.0+].
-    controllerDevice.singleColorBody = RGBA8_MAXALPHA(255, 153, 204);
+    const auto &color = g_playerColors[player & 3];
+    controllerDevice.singleColorBody = color.body;
     controllerDevice.singleColorButtons = RGBA8_MAXALPHA(0, 0, 0);
     if (conDeviceType == 1)
     {
-        controllerDevice.colorLeftGrip = RGBA8_MAXALPHA(255, 0, 127);
-        controllerDevice.colorRightGrip = RGBA8_MAXALPHA(255, 0, 127);
+        controllerDevice.colorLeftGrip = color.grips;
+        controllerDevice.colorRightGrip = color.grips;
     }
 
     controllerDevice.npadInterfaceType = HidNpadInterfaceType_Bluetooth;
@@ -181,7 +193,7 @@ void apply_fake_con_state(struct input_message message)
         // If there is no controller connected, we have to initialize one
         if (!fakeControllerList[i].isInitialized && (conType > 0 && conType < 4))
         {
-            fakeControllerList[i].initialize(conType);
+            fakeControllerList[i].initialize(conType, (int)i);
         }
         // If there is a controller connected, but we changed the controller type to a non-existant one, we'll
         // disconnect it
@@ -226,7 +238,7 @@ void apply_fake_con_state(struct input_message message)
                     fc.reattachCount++;
                     printToFile("Re-attaching virtual controller after failed update");
                     fc.deInitialize();
-                    if (fc.initialize(conType) == 0)
+                    if (fc.initialize(conType, (int)i) == 0)
                     {
                         fc.controllerState.buttons = keys;
                         fc.controllerState.analog_stick_l.x = joylx;

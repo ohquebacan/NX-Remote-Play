@@ -1,8 +1,8 @@
 #!/bin/bash
-# Compila NX Remote Play para Mac con Apple Silicon. Las bibliotecas se esperan en Build/deps/mac (las prepara deps-mac.sh).
+# Compila OQB Remote Play para Mac con Apple Silicon. Las bibliotecas se esperan en Build/deps/mac (las prepara deps-mac.sh).
 set -euo pipefail
 cd "$(dirname "$0")"
-D=Build/deps/mac; T=Build/mac; A="Build/NX Remote Play.app"
+D=Build/deps/mac; T=Build/mac; A="Build/OQB Remote Play.app"
 export DOTNET_CLI_TELEMETRY_OPTOUT=1
 rm -rf "$T" "$A"
 dotnet publish Source/Desktop/Client.csproj -c Release -r osx-arm64 --self-contained true -p:PublishTrimmed=false -p:PublishSingleFile=false -p:DebugType=none "-p:PathMap=$PWD=/nxrp" -o "$T" > Build/mac-build.log 2>&1 || { grep -E 'error' Build/mac-build.log | sort -u | head; exit 1; }
@@ -27,8 +27,8 @@ cat > "$A/Contents/Info.plist" <<P
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>CFBundleName</key><string>NX Remote Play</string><key>CFBundleIdentifier</key><string>com.ohquebacan.nxremoteplay</string>
-<key>CFBundleExecutable</key><string>NX-Remote-Play</string><key>CFBundleIconFile</key><string>icono</string>
+<key>CFBundleName</key><string>OQB Remote Play</string><key>CFBundleIdentifier</key><string>com.ohquebacan.nxremoteplay</string>
+<key>CFBundleExecutable</key><string>OQB-Remote-Play</string><key>CFBundleIconFile</key><string>icono</string>
 <key>CFBundlePackageType</key><string>APPL</string><key>CFBundleShortVersionString</key><string>${V%%-*}</string><key>CFBundleVersion</key><string>${V%%-*}</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string><key>NSHighResolutionCapable</key><true/>
 <key>NSLocalNetworkUsageDescription</key><string>Para encontrar tu Switch en la red de casa.</string>
@@ -37,6 +37,6 @@ P
 codesign -f -s - --deep "$A" 2>/dev/null; codesign -v "$A"
 echo "Lista: $A"
 # En .dmg: un .zip pierde la firma de los archivos .dll y macOS da la app por dañada.
-rm -rf Build/dmg Build/NX-Remote-Play-Mac.dmg; mkdir Build/dmg; ditto "$A" "Build/dmg/NX Remote Play.app"; ln -s /Applications Build/dmg/Applications
-hdiutil create -quiet -volname "NX Remote Play" -srcfolder Build/dmg -format UDZO -fs HFS+ Build/NX-Remote-Play-Mac.dmg; rm -rf Build/dmg
+rm -rf Build/dmg Build/NX-Remote-Play-Mac.dmg; mkdir Build/dmg; ditto "$A" "Build/dmg/OQB Remote Play.app"; ln -s /Applications Build/dmg/Applications
+hdiutil create -quiet -volname "OQB Remote Play" -srcfolder Build/dmg -format UDZO -fs HFS+ Build/NX-Remote-Play-Mac.dmg; rm -rf Build/dmg
 echo "Lista: Build/NX-Remote-Play-Mac.dmg"

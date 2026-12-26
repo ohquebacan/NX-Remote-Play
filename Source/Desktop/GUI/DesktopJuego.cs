@@ -2,11 +2,13 @@ using ImGuiNET;
 using NxRemotePlay.Client.Bridge;
 using NxRemotePlay.Client.Core;
 using NxRemotePlay.Client.Platform;
+using NxRemotePlay.Client.Sources;
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Numerics;
+using System.Threading.Tasks;
 using static NxRemotePlay.Client.Core.Idioma;
 
 namespace NxRemotePlay.Client.GUI;
@@ -19,12 +21,40 @@ internal sealed partial class DesktopView
     bool inviteOpen, inviteOutside;   // the invitation is open; showing the link for outside the home
 
     // ---- what the screen shows of the session ----
-    List<ViewerInfo> Invitados() => bridge?.Viewers.Snapshot() ?? new List<ViewerInfo>();
-    bool SalaAbierta => bridge?.Online == true;
-    (string Id, string Password) Codigo() => (usbSource?.SessionId ?? "", usbSource?.SessionPassword ?? "");
-    Uri? Enlace(bool outside) => outside ? browser?.PublicLink : browser?.Link;
+    // Everyone this computer lets in: the USB session's room, or only the browser link's guests in a room joined over the network.
+    ViewerRegistry? Registro => bridge?.Viewers ?? browser?.Viewers;
+    List<ViewerInfo> Invitados() => Registro?.Snapshot() ?? new List<ViewerInfo>();
+    bool SalaAbierta => bridge?.Available == true;
+    // In a room joined over the network each guest of the browser gets its own place on the console (Bridge/OwnPlaces.cs). One that found none
+    // plays in this computer's, and the console's room says so ("Mac + iPhone").
+    OwnPlaces? puestos;
+    string LugarDe(ViewerInfo guest) => usbSession || puestos?.HasOwn(guest.Index) == true ? "" : (puestos is null ? guest.Index == 0 : puestos.Shares(guest.Index)) ? L("  ·  Juega en tu lugar", "  ·  Playing in your place")
+        : puestos is not null && guest.Index < OwnPlaces.Places ? "" : L("  ·  Solo mira", "  ·  Only watching");
+    string? nombreEnSala; double nombreRevisado;
+    void NombreEnSala()
+    {
+        if (usbSession || punch is null || player is null) { nombreEnSala = null; return; }
+        double now = ImGui.GetTime();
+        if (now - nombreRevisado < .5 && now >= nombreRevisado) return;
+        nombreRevisado = now;
+        // A guest says its name just after coming in: one that has none yet waits a moment.
+        var quienes = puestos is not null ? puestos.Sync(Invitados())
+            : Invitados().Where(g => g.Name.Length > 0 || (DateTime.Now - g.Joined).TotalSeconds > 4).Select(g => g.Name.Length > 0 ? g.Name : "web").ToList();
+        string name = ViewerName.With(quienes);
+        if (name == (nombreEnSala ?? ViewerName.Local())) return;
+        nombreEnSala = name;
+        _ = punch.Rename(name).ContinueWith(t => _ = t.Exception, TaskScheduler.Default);
+    }
+    (string Id, string Password) Codigo() => usbSession ? (usbSource?.SessionId ?? "", usbSource?.SessionPassword ?? "") : (id, password);
+    // The published copy of the page (Source/Rendezvous/pagina-publica.py): it joins with the code alone, so the link works from any
+    // network whatever this home's router and provider allow.
+    static readonly Uri PaginaPublica = new("https://ohquebacan.github.io/NX-Remote-Play/");
+    Uri? Enlace(bool outside) => !outside ? browser?.Link : (usbSession ? bridge?.DirectReady : browser?.DirectReady) == true ? PaginaPublica : browser?.PublicLink;
     // The link with this session's join token: whoever has it joins without the password.
-    Uri EnlaceCompleto(Uri link) => browser?.SessionLink(link) ?? link;
+    // One link for home and away: at home the two still talk over the Wi-Fi, and the browser has nothing to warn about.
+    bool EnlaceUnico => Enlace(true) == PaginaPublica;
+    // The published page takes the ID and password after the "#", which browsers never send to the site.
+    Uri EnlaceCompleto(Uri link) => link == PaginaPublica ? new Uri(link, "#s=" + Codigo().Id + Codigo().Password) : browser?.SessionLink(link) ?? link;
 
     void StreamScreen(Vector2 size)
     {
@@ -108,7 +138,7 @@ internal sealed partial class DesktopView
         }
         if (!ui) { inviteOpen = viewersOpen = false; }
         if (viewersOpen) ViewerList(vmin, vmax); else trustedOpen = false;
-        if (inviteOpen) Invitacion(size);
+        if (inviteOpen) Invitacion(size); else enlaceFallo = false;
         DrawToasts(size, ui ? 58 * u : 0);
     }
 
@@ -138,7 +168,9 @@ internal sealed partial class DesktopView
             ("hide", "ojo", L("Ocultar", "Hide"), L("Deja solo la imagen (H)", "Leaves only the picture (H)"), false, false),
             ("settings", "aj", L("Ajustes", "Settings"), "", false, false),
         };
-        if (usbSession) pills.Add(("invite", "inv", L("Invitar", "Invite"), "", inviteOpen, true));
+        pills.Add(("invite", "inv", L("Invitar", "Invite"), "", inviteOpen, true));
+        // by USB the three places below show who is in; in a room joined over the network this button does
+        if (!usbSession && Invitados().Count is > 0 and var inside) pills.Add(("guests", "inv", inside == 1 ? L("1 invitado", "1 guest") : inside + L(" invitados", " guests"), L("Ver quién juega", "See who is playing"), viewersOpen, false));
         pills.Add(("upscale", "chi", "", L("Mejorar la imagen", "Enhance the picture"), upscaleOpen, false));
         foreach (var (id, icon, label, hint, on, main) in pills)
         {
@@ -160,13 +192,14 @@ internal sealed partial class DesktopView
             {
                 case "hide": hideText = true; break;
                 case "settings": streamSettings = true; page = Page.Settings; break;
+                case "guests": viewersOpen = !viewersOpen; infoOpen = upscaleOpen = false; break;
                 case "invite": inviteOpen = true; infoOpen = upscaleOpen = false; break;
                 case "upscale": upscaleOpen = !upscaleOpen; infoOpen = false; break;
             }
         }
 
         var numbers = LiveNumbers();
-        string title = usbSession ? L("Switch por USB", "Switch by USB") : Program.Options.Favorites.Find(f => f.Id == id)?.Name ?? L("Otra Switch", "Another Switch");
+        string title = usbSession ? L("Switch por USB", "Switch by USB") : Program.Options.Favorites.Find(f => f.Id == id)?.Name ?? (id == usbSala.Id ? L("Tu Switch por Wi-Fi", "Your Switch by Wi-Fi") : L("Otra Switch", "Another Switch"));
         string detail = numbers.State.Length > 0 ? numbers.State : numbers.Fps + (numbers.Rate.Length > 0 ? "  ·  " + numbers.Rate : usbSession ? "" : "  ·  " + Tr(status));
         float titleWidth = Ancho(title, 18), width = Math.Min(30 + titleWidth + 14 + Ancho(detail, 15.5f) + 14, right - 24);
         if (Zona("top_info", 24, 18, width, 40, out bool infoHot, out bool infoRing)) { infoOpen = !infoOpen; upscaleOpen = false; }
@@ -215,7 +248,7 @@ internal sealed partial class DesktopView
             ViewerInfo? guest = i == 0 ? null : guests.Where(g => g.Index == i - 1).Select(g => (ViewerInfo?)g).FirstOrDefault();
             bool mine = i == 0, taken = mine ? Program.Options.DesktopGamepad : guest is not null;
             string name = mine ? L("Tú", "You") : guest is { } g1 ? ViewerLabel(g1) : L("Libre", "Free");
-            string detail = mine ? (Program.Options.DesktopGamepad ? OperatingSystem.IsMacOS() ? L("En esta Mac", "On this Mac") : L("En esta PC", "On this PC") : L("Mando apagado", "Controller off"))
+            string detail = mine ? (Program.Options.DesktopGamepad ? OperatingSystem.IsMacOS() ? KeyboardPlays ? L("Con el teclado", "With the keyboard") : L("En esta Mac", "On this Mac") : KeyboardPlays ? L("Con el teclado", "With the keyboard") : L("En esta PC", "On this PC") : L("Mando apagado", "Controller off"))
                 : guest is { } g2 ? (g2.NoControls ? L("Solo mira", "Only watching") : g2.Kind == "Browser" ? L("Navegador", "Browser") : L("Con la app", "With the app")) : L("Invita a alguien", "Invite someone");
             if (i == 2 && guests.Count > 2) detail = L($"y {guests.Count - 2} más", $"and {guests.Count - 2} more");
             bool pressed = Zona("puesto" + i, x, y, w, 96, out bool hot, out bool ring);
@@ -260,10 +293,11 @@ internal sealed partial class DesktopView
             if (ring) Foco(mx, my, 151, 90);
             return pressed;
         }
-        if (Mosaico("sc_full", 0, full ? "esc" : "full", full ? L("Salir", "Exit") : L("Pantalla completa", "Full screen"), full ? "Esc" : "F")) Program.SdlCtx.SetFullScreen(!full);
-        if (Mosaico("sc_shot", 1, "cam", L("Captura", "Screenshot"), "S")) Screenshot();
-        if (Mosaico("sc_rec", 2, recording ? "stop" : "rec", recording ? L("Parar ", "Stop ") + TiempoGrabado() : L("Grabar", "Record"), "R", Rojo, danger: recording)) ToggleRecording();
-        if (Mosaico("sc_rot", 3, "rot", L("Girar", "Rotate"), "T")) Rotate();
+        string Tecla(string letter) => KeyboardPlays ? "Ctrl " + letter : letter;
+        if (Mosaico("sc_full", 0, full ? "esc" : "full", full ? L("Salir", "Exit") : L("Pantalla completa", "Full screen"), full ? "Esc" : Tecla("F"))) Program.SdlCtx.SetFullScreen(!full);
+        if (Mosaico("sc_shot", 1, "cam", L("Captura", "Screenshot"), Tecla("S"))) Screenshot();
+        if (Mosaico("sc_rec", 2, recording ? "stop" : "rec", recording ? L("Parar ", "Stop ") + TiempoGrabado() : L("Grabar", "Record"), Tecla("R"), Rojo, danger: recording)) ToggleRecording();
+        if (Mosaico("sc_rot", 3, "rot", L("Girar", "Rotate"), Tecla("T"))) Rotate();
         if (Mosaico("sc_home", 4, "home", "HOME", "")) controller?.TapHome(ImGui.GetTime());
         if (Mosaico("sc_pad", 5, "pad", L("Mando", "Controller"), "", on: pad, side: pad ? L("Sí", "On") : L("No", "Off"))) ToggleControllerForwarding();
 
@@ -309,7 +343,7 @@ internal sealed partial class DesktopView
         released = ImGui.IsItemDeactivated();
         float? moved = null;
         if (active && ImGui.IsMouseDown(ImGuiMouseButton.Left)) moved = Math.Clamp((ImGui.GetIO().MousePos.X / u - x - 18) / 276, 0f, 1f);
-        if (ImGui.IsItemFocused())
+        if (ImGui.IsItemFocused() && !KeyboardInGame)
         {
             if (ImGui.IsKeyPressed(ImGuiKey.LeftArrow)) moved = Math.Max(0, level - step);
             else if (ImGui.IsKeyPressed(ImGuiKey.RightArrow)) moved = Math.Min(1, level + step);
@@ -344,6 +378,7 @@ internal sealed partial class DesktopView
     {
         // the window keeps its 1280x720 proportions whatever the window's are
         (baseUnidad, unidad) = (origin, scale);
+        if (!usbSession && !enlaceFallo) StartBrowser(player!.Manager);
         bool secret = Program.Options.StreamerMode;
         draw.AddRectFilled(Vector2.Zero, size, Hex(0x05040A, .72f));
         Caja(130, 70, 1020, 580, 24, Hex(0x100E15));
@@ -353,8 +388,10 @@ internal sealed partial class DesktopView
         Caja(1080, 100, 44, 44, 22, Hex(0xFFFFFF, hotX ? .2f : .1f)); Ico("x", 1091, 111, 22, Blanco);
         if (ringX) Foco(1080, 100, 44, 44, 22);
 
-        Caja(700, 102, 350, 42, 21, Hex(0x050407, .8f), Borde);
-        for (int i = 0; i < 2; i++)
+        bool pending = browserStarting is not null && !usbSession && Program.Options.DirectConnection || browser?.DirectPending == true;
+        bool one = EnlaceUnico || pending;
+        if (!one) Caja(700, 102, 350, 42, 21, Hex(0x050407, .8f), Borde);
+        for (int i = 0; i < 2 && !one; i++)
         {
             bool outside = i == 1, on = inviteOutside == outside;
             float x = 703 + i * 172;
@@ -367,11 +404,12 @@ internal sealed partial class DesktopView
         // on the left: a phone's camera
         Caja(172, 170, 452, 440, 18, Hex(0x050407, .6f), Hex(0xFFFFFF, .1f));
         Letrero(L("iPhone, iPad o cualquier navegador", "iPhone, iPad or any browser"), 200, 206, 20);
-        Letrero(L("Apunta con la cámara. No instala nada.", "Point the camera. Nothing to install."), 200, 234, 16, Gris);
-        var link = Enlace(inviteOutside);
+        Letrero(usbSession ? L("Apunta con la cámara. No instala nada.", "Point the camera. Nothing to install.")
+            : puestos is null ? L("Apunta con la cámara. Juega en tu lugar.", "Point the camera. They play in your place.") : L("Apunta con la cámara y entra como otro jugador.", "Point the camera to join as another player."), 200, 234, 16, Gris);
+        var link = pending ? null : Enlace(one || inviteOutside);
         if (link is null || secret)
         {
-            bool waiting = !secret && browserStarting is not null;
+            bool waiting = !secret && (pending || browserStarting is not null);
             Caja(288, 258, 220, 220, 14, Hex(0xFFFFFF, .06f));
             if (waiting) Girando(398, 368, 22); else Ico(secret ? "ojo" : "web", 368, 338, 60, Hex(0xA3A3A3, .7f));
             Parrafo(secret ? L("El modo streamer lo tiene tapado. Apágalo en Ajustes, General.", "Streamer mode hides it. Turn it off in Settings, General.")
@@ -379,6 +417,7 @@ internal sealed partial class DesktopView
                 : !Program.Options.DesktopBrowserSharing ? L("Está apagado. Enciéndelo en Ajustes, Navegador, y vuelve a conectar.", "It's off. Turn it on in Settings, Browser, and reconnect.")
                 : inviteOutside && !Program.Options.DesktopBrowserPublicSharing ? L("Solo funciona en tu casa. Cámbialo en Ajustes, Navegador, y vuelve a conectar.", "It only works at home. Change it in Settings, Browser, and reconnect.")
                 : inviteOutside ? L("No pudimos abrir la entrada desde internet. Usa el ID y la clave de la derecha.", "We couldn't open the way in from the internet. Use the ID and password on the right.")
+                : !usbSession ? L("No se pudo abrir el enlace. Cierra esta ventana y toca Invitar otra vez.", "The link could not open. Close this window and choose Invite again.")
                 : L("Todavía no hay enlace. Desconecta y vuelve a conectar la Switch.", "There's no link yet. Disconnect and reconnect the Switch."), 398, 514, 15.5f, 380, Gris, 1);
         }
         else
@@ -403,8 +442,9 @@ internal sealed partial class DesktopView
             Ico("web", 514, 508, 21, hotOpen ? Lima : Blanco); Ico("copy", 560, 508, 21, hotCopy ? Lima : Blanco);
             if (ringOpen) Foco(502, 500, 44, 38, 10);
             if (ringCopy) Foco(550, 500, 44, 38, 10);
-            Letrero(L("Si el navegador dice que no es seguro, toca", "If the browser says it isn't secure, choose"), 200, 566, 14.5f, Gris);
-            Letrero(L("«Mostrar detalles» y luego «Visitar».", "“Show Details” and then “visit this website”."), 200, 587, 14.5f, Gris);
+            if (link == PaginaPublica) Letrero(L("Sirve en tu casa y por internet.", "Works at home and over the internet."), 200, 566, 14.5f, Gris);
+            else { Letrero(L("Si el navegador dice que no es seguro, toca", "If the browser says it isn't secure, choose"), 200, 566, 14.5f, Gris);
+            Letrero(L("«Mostrar detalles» y luego «Visitar».", "“Show Details” and then “visit this website”."), 200, 587, 14.5f, Gris); }
         }
 
         // on the right: the ID and password for the app
@@ -412,7 +452,7 @@ internal sealed partial class DesktopView
         Letrero(L("Con la app", "With the app"), 684, 206, 20);
         Letrero(L("Android, Windows, Mac u otra Switch.", "Android, Windows, Mac or another Switch."), 684, 234, 16, Gris);
         var (code, pass) = Codigo();
-        bool ready = SalaAbierta && code.Length > 0;
+        bool ready = (SalaAbierta || !usbSession) && code.Length > 0;
         void Fichas(string label, string value, float y)
         {
             Letrero(label, 686, y, 15, ready ? Celeste : Gris, 0, Letra.Texto, 1.5f);
@@ -424,7 +464,7 @@ internal sealed partial class DesktopView
             string both = L("Copiar los dos", "Copy both");
             if (Boton("inv_both", both, 684, 498, Ancho(both, 16) + 82, 42, Tono.Borde, icon: "copy", size: 16)) { ImGui.SetClipboardText(code + " " + pass); Notify(L("ID y clave copiados", "ID and password copied"), L("Se pegan juntos en Jugar por internet", "Paste them together in Play online"), Good, 4); }
             Letrero(L("Quien tenga el código puede controlar", "Anyone with the code can control"), 684, 566, 14.5f, Dorado);
-            Letrero(L("tu consola. Dalo solo a gente conocida.", "your console. Give it only to people you know."), 684, 587, 14.5f, Dorado);
+            Letrero(usbSession ? L("tu consola. Dalo solo a gente conocida.", "your console. Give it only to people you know.") : L("la consola. Dalo solo a gente conocida.", "the console. Give it only to people you know."), 684, 587, 14.5f, Dorado);
         }
         else
         {

@@ -223,6 +223,9 @@ namespace NxRemotePlay.Client.Core
         // Borrowed, replay-expanded packet. Subscribers must Reference() the pooled buffer
         // before retaining it, must not block, and must never change the local packet/buffer.
         internal event Action<ReceivedPacket>? OnMediaPacket;
+        // What a guest who joins while the console's screen is still needs to see it (kept from the first packet on).
+        internal readonly NxRemotePlay.Client.Bridge.UltimaImagen Latest = new();
+        void Media(ReceivedPacket packet) { Latest.Note(packet); OnMediaPacket?.Invoke(packet); }
 
         private Task? StreamingTask;
 
@@ -327,7 +330,7 @@ namespace NxRemotePlay.Client.Core
                     // This flag only exists starting with protocol version 03
                     if (packet.Header.IsError)
                     {
-                        OnMediaPacket?.Invoke(packet);
+                        Media(packet);
                         var error = PacketErrorParser.GetPacketErrorAsString(packet);
 
                         if (Program.Options.Debug.Log)
@@ -344,7 +347,7 @@ namespace NxRemotePlay.Client.Core
                     }
                     else if (packet.Header.IsScreenshot)
                     {
-                        OnMediaPacket?.Invoke(packet);
+                        Media(packet);
                         if (OnScreenshotFrame is not null && packet.Buffer is not null)
                             OnScreenshotFrame.Invoke(packet.Buffer.Span.ToArray(), packet.Header.Timestamp);
 
@@ -352,7 +355,7 @@ namespace NxRemotePlay.Client.Core
                     }
                     else if (packet.Header.IsAudio)
                     {
-                        OnMediaPacket?.Invoke(packet);
+                        Media(packet);
                         AudioTarget.SendData(packet.Buffer, packet.Header.Timestamp);
                     }
                     else
@@ -378,7 +381,7 @@ namespace NxRemotePlay.Client.Core
                         normalized.Header.DataSize = packet.Buffer?.Length ?? 0;
                         normalized.Header.Flags = (byte)((normalized.Header.Flags & ~PacketHeader.MetaIsHash) | PacketHeader.MetaIsData);
                         normalized.Header.ReplaySlot = 0xFF;
-                        OnMediaPacket?.Invoke(normalized);
+                        Media(normalized);
                         VideoTarget.SendData(packet.Buffer, packet.Header.Timestamp);
                     }
 

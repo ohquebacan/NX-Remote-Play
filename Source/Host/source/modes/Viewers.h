@@ -90,6 +90,12 @@ bool Viewers_VideoSubmit(const void *data, u32 size, u64 timestamp);
 bool Viewers_VideoWaitDelivery(void);
 u32 Viewers_VideoBudgetBps(void);
 void Viewers_EnableFeedback(Viewer *v, bool enabled, bool udp);
+// ---- control places -------------------------------------------------------------------------------
+// A guest of a computer that is already watching: a place with a name and a controller, no video and no audio. It has no thread of its
+// own (the system's threads are nearly used up): the input worker of whoever is streaming serves it, and it ends when nobody streams.
+bool Viewers_ControlReady(void); // somebody is streaming, so a control place would be served
+bool Viewers_ControlRefused(int socket); // like Viewers_OriginRefused, counting control places that were kicked too
+bool Viewers_AttachControl(Viewer *v, int socket); // on success the place owns the socket and releases itself
 // Existing session thread becomes media-only; this worker exclusively owns input.
 bool Viewers_VideoStartInput(Viewer *v);
 bool Viewers_VideoInputAlive(Viewer *v);

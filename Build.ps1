@@ -1,5 +1,5 @@
 <#
-Installs what is needed and builds the NX Remote Play clients and Switch host from this source tree on Windows.
+Installs what is needed and builds the OQB Remote Play clients and Switch host from this source tree on Windows.
 
 Double-click Build.cmd, which starts this script. Windows blocks starting a .ps1 directly by default. From a Command Prompt:
 
@@ -373,7 +373,7 @@ function Build-Desktop {
     if (Test-Path -LiteralPath $destination) { Remove-Item -LiteralPath $destination -Recurse -Force }
     Invoke-Logged 'desktop' 'dotnet' @('publish', (Join-Path $root 'Source\Desktop\Client.csproj'), '-c', 'Release', '-r', 'win-x64', '--self-contained', 'true',
         '-p:NxRemotePlayTarget=windows', '-p:PublishTrimmed=false', '-p:PublishSingleFile=true', '-p:IncludeNativeLibrariesForSelfExtract=false',
-        '-p:IncludeAllContentForSelfExtract=false', '-p:EnableCompressionInSingleFile=false', '-p:AssemblyName=NX-Remote-Play', "-p:GitRoot=$root", '-o', $destination)
+        '-p:IncludeAllContentForSelfExtract=false', '-p:EnableCompressionInSingleFile=false', '-p:AssemblyName=OQB-Remote-Play', "-p:GitRoot=$root", '-o', $destination)
     # Standalone desktop hosting does not use the IIS worker-process module.
     Remove-Item -LiteralPath (Join-Path $destination 'aspnetcorev2_inprocess.dll') -Force -ErrorAction SilentlyContinue
     $native = Join-Path $destination 'runtimes\win-x64\native'

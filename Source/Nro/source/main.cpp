@@ -6,6 +6,7 @@
 #include "UI/UI.hpp"
 #include "Platform/Platform.hpp"
 #include "Platform/fs.hpp"
+#include "Platform/Regreso.hpp"
 #include "UI/imgui/imgui.h"
 #include "UI/Image.hpp"
 #include "ipc.h"
@@ -15,10 +16,10 @@
 
 #include "Scenes/Scenes.hpp"
 #include "Scenes/Common.hpp"
+#include "Scenes/Estilo.hpp"
+#include "Scenes/Idioma.hpp"
 
 #include "translaton.hpp"
-
-Image::Img NxRemotePlayLogo;
 
 namespace
 {
@@ -28,6 +29,7 @@ std::string_view statusMessage = "Fatal error";
 std::string_view errorSecondline = "This should never happen, try rebooting your console";
 
 std::string formattedError;
+std::string returnTo; // the app to open on the way out (Regreso.hpp)
 
 void ImguiBindController()
 {
@@ -70,24 +72,14 @@ namespace scenes
 
 void FatalError()
 {
+    using namespace Estilo;
+    using Idioma::L;
     SetupMainWindow("Fatal error");
-    CenterImage(NxRemotePlayLogo, 1);
-
-    CenterText(statusMessage);
-    if (errorSecondline.size() > 0)
-    {
-        ImGui::PushTextWrapPos();
-        ImGui::TextUnformatted(errorSecondline.data(), errorSecondline.data() + errorSecondline.size());
-        ImGui::PopTextWrapPos();
-    }
-
-    ImGui::NewLine();
-    CenterText(Strings::Error.SysmoduleConnectionTroubleshootLink);
-    CenterText("nxremoteplay.com");
-
-    ImGui::NewLine();
-    if (ImGuiCenterButtons<std::string_view>({Strings::Error.FailExitButton}) != -1 ||
-        ImGui::GetIO().NavInputs[ImGuiNavInput_Menu])
+    Caja(0, 0, UI::WindowWidth, UI::WindowHeight, 0, Fondo);
+    Letrero(L("ALGO SALIÓ MAL", "SOMETHING WENT WRONG"), 640, 240, 56, Blanco, 1, Letra::Titulo, 1);
+    Letrero(std::string(statusMessage), 640, 296, 20, Rojo, 1);
+    Parrafo(std::string(errorSecondline), 640, 336, 17, 760, Gris, 1);
+    if (Boton("salir", L("Cerrar", "Close"), 640, 460, 260) || ImGui::GetIO().NavInputs[ImGuiNavInput_Menu])
         app::RequestExit();
 
     ImGui::End();
@@ -112,6 +104,11 @@ void RequestExit()
 {
     Glfw::SetShouldClose();
 }
+
+bool HasReturn()
+{
+    return !returnTo.empty();
+}
 } // namespace app
 
 static void LogCrash(const char *what)
@@ -135,6 +132,7 @@ static void LogCrash(const char *what)
 static int RunApp()
 {
     Platform::Init();
+    Idioma::Detectar();
 
     Strings::ResetStringTable();
 
@@ -143,8 +141,6 @@ static int RunApp()
         Platform::Exit();
         return -1;
     }
-
-    NxRemotePlayLogo = Image::Img(ASSET("logo.png"));
 
     currentScene = Scene::Host;
     scenes::InitHost();
@@ -202,6 +198,12 @@ static int RunApp()
 
 int main(int argc, char *argv[])
 {
+    // The loader opens the next app once this one has closed, and only if it supports it.
+    if (envHasNextLoad())
+        returnTo = Regreso::Buscar(argc, argv);
+    if (!returnTo.empty() && R_FAILED(envSetNextLoad(returnTo.c_str(), ("\"" + returnTo + "\"").c_str())))
+        returnTo.clear();
+
     // Log unexpected failures and stop connector workers before exiting.
     try
     {

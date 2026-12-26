@@ -18,15 +18,17 @@ namespace NxRemotePlay.Client.Bridge;
 // queue and, on a slot-capable console, its own virtual pad; a peer that fails or leaves never disturbs the others.
 internal sealed class BrowserRtcHost : IAsyncDisposable
 {
-    sealed class Viewer(BrowserRtcPeer peer, ViewerLease lease)
+    sealed class Viewer(BrowserRtcPeer peer, ViewerLease lease, Directo.PuertaWeb? door = null)
     {
         internal readonly BrowserRtcPeer Peer = peer;
         internal readonly ViewerLease Lease = lease;
+        internal readonly Directo.PuertaWeb? Door = door;
         readonly long created = Environment.TickCount64;
         // Ended, or never finished connecting: a viewer must not hold a place indefinitely.
         internal bool Dead => Peer.Ended || Peer.Connection.connectionState != RTCPeerConnectionState.connected && Environment.TickCount64 - created > 30000;
     }
-    readonly ClientWebSocket socket;
+    // Null for the host of the guests who join with the code and no server (Join).
+    readonly ClientWebSocket? socket;
     readonly CancellationTokenSource cancel;
     readonly Channel<RtcEnvelope> outgoing = Channel.CreateBounded<RtcEnvelope>(32);
     readonly RTCConfiguration configuration;
@@ -37,10 +39,10 @@ internal sealed class BrowserRtcHost : IAsyncDisposable
     readonly object gate = new();
     readonly Dictionary<string, Viewer> viewers = new();
     readonly Task reading, writing, controlling;
-    internal bool IsActive => !reading.IsCompleted && !writing.IsCompleted && !cancel.IsCancellationRequested;
+    internal bool IsActive => !reading.IsCompleted && (socket is null || !writing.IsCompleted) && !cancel.IsCancellationRequested;
     internal bool HasParticipant { get { lock (gate) return viewers.Values.Any(viewer => viewer.Peer.Connection.connectionState == RTCPeerConnectionState.connected); } }
     internal int ParticipantCount { get { lock (gate) return viewers.Values.Count(viewer => viewer.Peer.Connection.connectionState == RTCPeerConnectionState.connected); } }
-    internal BrowserRtcHost(ClientWebSocket socket, RTCConfiguration configuration, CancellationToken lifetime, BridgeInputArbiter? controls = null, bool automaticControl = false, int mediaPort = 0, Func<System.Net.IPEndPoint?>? mappedCandidate = null, ViewerRegistry? registry = null, ViewerVideo? video = null)
+    internal BrowserRtcHost(ClientWebSocket? socket, RTCConfiguration configuration, CancellationToken lifetime, BridgeInputArbiter? controls = null, bool automaticControl = false, int mediaPort = 0, Func<System.Net.IPEndPoint?>? mappedCandidate = null, ViewerRegistry? registry = null, ViewerVideo? video = null)
     {
         this.video = video;
         this.socket = socket; this.configuration = configuration; cancel = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
@@ -81,11 +83,69 @@ internal sealed class BrowserRtcHost : IAsyncDisposable
         catch (Exception) { cancel.Cancel(); }
     }
     void Post(RtcEnvelope message) { if (!outgoing.Writer.TryWrite(message)) cancel.Cancel(); }
-    internal void Publish(ReceivedPacket packet) { lock (gate) foreach (var viewer in viewers.Values) viewer.Peer.Publish(packet); }
+    internal UltimaImagen? Latest;
+    internal void Publish(ReceivedPacket packet) { lock (gate) { foreach (var viewer in viewers.Values) viewer.Peer.Publish(packet); } }
     internal void PublishCopy(uint source, ReceivedPacket packet, bool keyframe) { lock (gate) foreach (var viewer in viewers.Values) viewer.Peer.PublishCopy(source, packet, keyframe); }
     readonly ViewerVideo? video;
+    // A browser that came through the public networks (Directo/): its offer in, the answer out. Null = no place left.
+    internal async Task<string?> Join(Directo.OfertaWeb offer)
+    {
+        string session = Session(offer.Yo);
+        if (offer.Deja.Length > 0) await ClearPeer(Session(offer.Deja));
+        await ClearPeer(session);
+        var lease = registry.TryAcquire("Browser");
+        if (lease is null) return null;
+        Directo.PuertaWeb? door = null; BrowserRtcPeer? next = null;
+        try
+        {
+            door = await Directo.PuertaWeb.Prepara(cancel.Token);
+            var inside = new RTCConfiguration { iceServers = new List<RTCIceServer>(), X_BindAddress = System.Net.IPAddress.Loopback };
+            next = new BrowserRtcPeer(inside, cancel.Token, lease.Controls, session, 0, lease) { AtHome = door.EnCasa };
+            if (video is not null) next.Link = video.Rates.Add("browser", false);
+            RtcFlowLog.Event(session, "direct_offer", $"viewers={ParticipantCount} connections={offer.Claves.Count}");
+            Watch(next, session);
+            var accepted = next.Connection.setRemoteDescription(new RTCSessionDescriptionInit { type = RTCSdpType.offer, sdp = Directo.PuertaWeb.Oferta(offer) });
+            if (accepted != SetDescriptionResultEnum.OK) throw new IOException("Browser offer was not accepted (" + accepted + ").");
+            await next.Connection.setLocalDescription(next.Connection.createAnswer());
+            var channel = next.Connection.GetRtpChannel();
+            string answer = door.Respuesta(AddStreamIds(next.Connection.localDescription.sdp.ToString()), offer.Claves.Count > 1);
+            var viewer = new Viewer(next, lease, door);
+            lock (gate) { cancel.Token.ThrowIfCancellationRequested(); viewers[session] = viewer; }
+            var joined = next; var way = door;
+            joined.Connection.onconnectionstatechange += state => { if (state == RTCPeerConnectionState.connected && joined.Connection.VideoStream?.DestinationEndPoint is { } far) RtcFlowLog.Event(session, "direct_path", way.EnCasa(far) ? "home network" : "internet"); };
+            lease.OnKick = () => _ = Task.Run(async () => { joined.Goodbye(); await Task.Delay(300); try { await ClearPeer(session); } catch (Exception) { } });
+            door.Abre(offer, channel.RTPPort, channel.LocalIceUser, channel.SetRemoteCredentials);
+            return answer;
+        }
+        catch
+        {
+            if (next is not null) await next.DisposeAsync();
+            if (door is not null) await door.DisposeAsync();
+            await lease.DisposeAsync(); throw;
+        }
+        static string Session(string guest) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.ASCII.GetBytes("web" + guest)));
+    }
+    // The console's picture stopped: everybody out, as with the native guests.
+    internal Task DisconnectAll() => ClearAll();
+    void Watch(BrowserRtcPeer next, string current)
+    {
+        next.Connection.onconnectionstatechange += state =>
+        {
+            RtcFlowLog.Event(current, "connection_state", state.ToString());
+            if (state != RTCPeerConnectionState.connected) return;
+            KeyframeRequests.Request("browser viewer connected");
+            if (Latest is { } latest) _ = latest.Play(gate, Environment.TickCount64, until => next.HasUntil = until, next.PublishKept, next.Leaving);
+        };
+        next.Connection.oniceconnectionstatechange += state => RtcFlowLog.Event(current, "ice_state", state.ToString());
+        next.Connection.onicegatheringstatechange += state => RtcFlowLog.Event(current, "ice_gathering", state.ToString());
+    }
     async Task Read()
     {
+        if (socket is null)
+        {
+            try { await Task.Delay(Timeout.Infinite, cancel.Token); } catch (OperationCanceledException) { }
+            await ClearAll(); return;
+        }
         byte[] bytes = new byte[40960];
         try
         {
@@ -127,13 +187,7 @@ internal sealed class BrowserRtcHost : IAsyncDisposable
                             Post(new(current, "candidate", candidate.toJSON()));
                         }
                     };
-                    next.Connection.onconnectionstatechange += state =>
-                    {
-                        RtcFlowLog.Event(current, "connection_state", state.ToString());
-                        if (state == RTCPeerConnectionState.connected) KeyframeRequests.Request("browser viewer connected");
-                    };
-                    next.Connection.oniceconnectionstatechange += state => RtcFlowLog.Event(current, "ice_state", state.ToString());
-                    next.Connection.onicegatheringstatechange += state => RtcFlowLog.Event(current, "ice_gathering", state.ToString());
+                    Watch(next, current);
                     var accepted = next.Connection.setRemoteDescription(new RTCSessionDescriptionInit { type = RTCSdpType.offer, sdp = message.Payload });
                     if (accepted != SetDescriptionResultEnum.OK)
                         throw new IOException("Browser offer was not accepted (" + accepted + ").");
@@ -219,11 +273,12 @@ internal sealed class BrowserRtcHost : IAsyncDisposable
     }
     static async Task End(Viewer viewer)
     {
-        try { await viewer.Peer.DisposeAsync(); }
+        try { await viewer.Peer.DisposeAsync(); if (viewer.Door is { } door) await door.DisposeAsync(); }
         finally { await viewer.Lease.DisposeAsync(); }
     }
     async Task Write()
     {
+        if (socket is null) return;
         try
         {
             await foreach (var message in outgoing.Reader.ReadAllAsync(cancel.Token))
@@ -237,14 +292,14 @@ internal sealed class BrowserRtcHost : IAsyncDisposable
     }
     public async ValueTask DisposeAsync()
     {
-        cancel.Cancel(); socket.Abort();
+        cancel.Cancel(); socket?.Abort();
         try { await Task.WhenAll(reading, writing, controlling); }
         catch (Exception ex) when (ex is WebSocketException or OperationCanceledException) { }
         finally
         {
             await ClearAll();
             if (ownsRegistry) await registry.DisposeAsync();
-            socket.Dispose(); cancel.Dispose();
+            socket?.Dispose(); cancel.Dispose();
         }
     }
 }

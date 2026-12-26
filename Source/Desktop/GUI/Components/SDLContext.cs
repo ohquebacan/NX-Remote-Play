@@ -78,7 +78,7 @@ namespace NxRemotePlay.Client.GUI.Components
             SDLThreadId = Thread.CurrentThread.ManagedThreadId;
         }
 
-        internal static string Title => Idioma.L("OQB Juego Remoto", "OQB Remote Play");
+        internal static string Title => "OQB Remote Play";
         internal void RefreshTitle() => SDL_SetWindowTitle(WindowHandle, Title);
 
         public void CreateWindow(string? windowTitle)

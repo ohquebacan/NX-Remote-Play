@@ -27,6 +27,13 @@ Los programas del sistema comparten 608 hilos. Con varios módulos encendidos ca
 - `Source/Host/source/nxrp_video/applet_mitm_am.cpp`, `nxrp_video_runtime.cpp`: un hilo menos, y se reintenta la conexión con `appletOE` si está ocupada al encender.
 - `Source/Host/source/nxrp_video/applet_mitm_log.cpp`, `applet_mitm_log.hpp`, `applet_mitm_service.cpp`: el registro anota cuántos hilos usa cada programa.
 
+### Diseño nuevo (`+oqb.4`)
+
+- `Source/Nro/source/Scenes/SceneHost.cpp`, `Common.hpp`, `main.cpp`, `UI/UI.cpp`, `UI/UI.hpp`, `Scenes/Estilo.hpp` e `Idioma.hpp` (nuevos), `romfs/`: la app de la consola usa el mismo diseño que las de Mac y Windows, en español o inglés según el idioma de la consola. Al salir de un juego con B se cierra la conexión.
+- `Source/Nro/source/Platform/Regreso.hpp` (nuevo), `main.cpp`, `Scenes/Scenes.hpp`: si otra app la abre con `--volver "sdmc:/ruta.nro"`, al salir regresa a esa app.
+- `Source/Nro/source/Network/UpdateCheck.cpp`, `UpdateCheck.hpp`: busca versiones nuevas en esta página y distingue `+oqb.N`.
+- `Source/Host/source/hidplus/con_manager.cpp`, `con_manager.hpp`: cada jugador tiene un control de otro color.
+
 ## Mac
 
 La app de escritorio funciona en Mac con chip Apple. `deps-mac.sh` prepara las bibliotecas y `build-mac.sh` arma la app.
@@ -55,6 +62,35 @@ Las dos apps comparten código y diseño, en español e inglés.
 - `Source/Desktop/Sources/PunchSource.cs`, `Bridge/DesktopPunchHost.cs`: en Mac ya conecta por internet, y avisa si falta el permiso de red local.
 - `Source/Desktop/Core/Idioma.cs`: los textos de esos avisos.
 
+### Imágenes nuevas (`+oqb.4`)
+
+- `Source/Desktop/GUI/DesktopOqb.cs`, `DesktopPaginas.cs` y `Source/Desktop/Platform/Resources/Desktop/` (`cable_casa.png`, `cable_usb.png`, `consola_sala.png`, `consola_juego.png`): cable y consola nuevos. En la app de la Switch y en la página del navegador, la misma consola.
+
+## Invitar por Wi-Fi y cable que se corta (`+oqb.4`)
+
+- `Source/Desktop/GUI/DesktopView.cs`, `DesktopJuego.cs`, `DesktopStreamUi.cs`, `Bridge/DesktopBrowserSession.cs`: Invitar también funciona con la Switch por Wi-Fi. El enlace se abre solo al tocar Invitar, y el invitado usa el puesto de esta computadora.
+- `Source/Desktop/Sources/PunchSource.cs`, `UdpmClient.cs`: pide una imagen completa cuando entra un invitado.
+- `Source/Desktop/GUI/DesktopRespaldo.cs`: si el cable se corta tres veces seguidas, sigue por Wi-Fi con la misma Switch.
+
+## Conectar sin servidor (`+oqb.4`)
+
+Las apps de Mac y Windows se encuentran con el ID y la clave por redes públicas y se conectan directo entre ellas. Si no lo logran, usan el servidor, como antes.
+
+- `Source/Desktop/Directo/` (nuevo): `RedPublica.cs` (Nostr y MQTT), `Buzon.cs` (mensajes cifrados con el código), `Tunel.cs` (conexión directa y cifrada) y `Directo.cs` (la une a la sala).
+- `Source/Desktop/Bridge/DesktopBridgeSession.cs`, `NativeForwarder.cs`, `Source/Desktop/GUI/DesktopView.cs`, `DesktopJuego.cs`: la sala se abre aunque el servidor no responda, y nadie sale del juego si el servidor se cae.
+- `Source/Desktop/Sources/PunchSource.cs`: para entrar busca en la red de casa, luego directo y al final por el servidor.
+- `Source/Desktop/Core/Options.cs`, `GUI/DesktopAjustes.cs`, `Core/Idioma.cs`: el ajuste «Conectar sin servidor» y sus avisos.
+- `Source/Desktop/Directo/PuertaWeb.cs` (nuevo) y `Bridge/BrowserRtcHost.cs`: también entran navegadores con solo el código, incluso con datos móviles.
+- `Source/Nro/source/Network/Directo.cpp`, `DirectoRed.cpp` (nuevos), `PunchConnector.cpp` y `StreamLoop.inc`: la app de Switch también entra a una sala sin servidor. Si nadie contesta, usa el servidor, como antes.
+- `Source/Rendezvous/Web/directo.js` (nuevo) y `app.js`: la página se encuentra con la computadora sin servidor.
+- `Source/Rendezvous/pagina-publica.py` (nuevo): arma la copia de la página que se publica y que queda guardada en el teléfono.
+- `Source/Desktop/Bridge/UltimaImagen.cs` (nuevo): quien entra mientras la pantalla de la Switch está quieta ve la imagen enseguida.
+- `Source/Desktop/Bridge/DesktopBrowserSession.cs`, `Directo/Directo.cs`, `GUI/DesktopJuego.cs` y `DesktopView.cs`: la página también entra con la Switch por Wi-Fi. En la misma red de casa se abre sola al conectar; en una sala por internet, al tocar Invitar. Antes solo contestaba con el cable. Por Wi-Fi en casa, cada invitado del navegador tiene su propio puesto en la Switch (hasta 2), solo con su control; si no queda ninguno, o el módulo no los conoce, comparte el de la computadora y la sala dice «Mac + iPhone» hasta que se libere uno.
+- `Source/Host/source/modes/Viewers.c`, `Viewers.h` y `PunchProbe.c`: puestos de solo control. Se piden con `NXLAN1 CONTROL <id>`, no llevan video ni sonido y no crean ningún hilo: los atiende el de quien ya está viendo la imagen, y terminan cuando no queda nadie viéndola. Además, las preguntas repetidas de una misma entrada ya no apartan un segundo puesto durante 8 segundos.
+- `Source/Desktop/GUI/DesktopJuego.cs`: un solo QR abre esa página con el código ya puesto, en casa y por internet. El enlace de casa con la dirección de la computadora queda de respaldo.
+
+La idea de encontrarse por redes públicas viene de [Trystero](https://github.com/dmotz/trystero) y la de probar muchos puertos, de [HyperDHT](https://github.com/holepunchto/hyperdht), los dos con licencia MIT.
+
 ## Página del navegador (`+oqb.2`)
 
 - `Source/Rendezvous/Web/`: diseño nuevo para entrar y para jugar, en español e inglés (`idioma.js`), con pantalla completa y la opción de llenar la pantalla.
@@ -63,3 +99,9 @@ Las dos apps comparten código y diseño, en español e inglés.
 ## Android
 
 El APK es el oficial, sin cambios. El código de `Source/Android` ya tiene el logo nuevo, pero todavía no hay un APK armado con él.
+
+## Nombre (`+oqb.4`)
+
+- La app se llama OQB Remote Play en Mac, Windows, Switch y la página web. El crédito a NX Remote Play, de ElectroTamp, y la licencia GPL-2.0 están en «Más información».
+- El programa de Mac y Windows pasa a llamarse `OQB-Remote-Play`. No cambian `NX-Remote-Play.nro`, las carpetas de ajustes ni los nombres de las descargas.
+- Ya no se muestra el saludo del servidor con el nombre original. Los demás avisos del servidor siguen saliendo.

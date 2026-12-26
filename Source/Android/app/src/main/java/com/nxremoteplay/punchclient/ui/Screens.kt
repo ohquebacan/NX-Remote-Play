@@ -285,7 +285,7 @@ private fun TopBar(modifier: Modifier = Modifier, showBack: Boolean, onBack: () 
             }
             Spacer(Modifier.width(16f.cv))
             Text(
-                "NX Remote Play",
+                "OQB Remote Play",
                 color = RemoteLinkColors.TextPrimary,
                 fontFamily = Baloo2,
                 fontWeight = FontWeight.ExtraBold,
@@ -298,7 +298,7 @@ private fun TopBar(modifier: Modifier = Modifier, showBack: Boolean, onBack: () 
             )
             Spacer(Modifier.width(10f.cv))
             Text(
-                "NX Remote Play",
+                "OQB Remote Play",
                 color = RemoteLinkColors.TextPrimary,
                 fontFamily = Baloo2,
                 fontWeight = FontWeight.ExtraBold,

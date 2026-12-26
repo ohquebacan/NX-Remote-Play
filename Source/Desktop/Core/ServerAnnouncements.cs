@@ -1,3 +1,4 @@
+using System.Linq;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -34,8 +35,11 @@ internal static class ServerAnnouncements
     // an older server) -> none.
     public static string Parse(string reply) =>
         reply.StartsWith("OK ", StringComparison.Ordinal)
-            ? string.Join("{/}   •   ", reply[3..].Split('\t', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            ? string.Join("{/}   •   ", reply[3..].Split('\t', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(part => !IsWelcome(part)))
             : "";
+
+    // The usual server greets every app with the original project's name; its other news is still shown.
+    static bool IsWelcome(string part) => part.Length < 80 && part.Contains("Welcome to NX Remote Play", StringComparison.OrdinalIgnoreCase);
 
     // Colour marks: {red} {green} {yellow} {orange} {blue} {white} or {#RRGGBB} start a colour, {/} returns to the
     // normal one; other text in braces is shown as written. Same marks and colours in every app (COMPATIBILITY.md K15).

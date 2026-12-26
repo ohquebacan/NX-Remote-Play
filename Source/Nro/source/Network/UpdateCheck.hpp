@@ -5,7 +5,11 @@
 // The desktop app, the Android app and the web page make the same check (COMPATIBILITY.md "Update check").
 namespace Network::UpdateCheck
 {
-constexpr const char *ReleasesPage = "https://github.com/ElectroTamp/NX-Remote-Play/releases";
+// This app is published in the OH! QUE BACAN fork, not in the original project.
+constexpr const char *ReleasesPage = "https://github.com/ohquebacan/NX-Remote-Play/releases";
+// Number of this edition: the N of the "+oqb.N" at the end of its release tag. Raise it with every release.
+constexpr int Edition = 4;
+std::string FullVersion();
 
 enum class State
 {

@@ -14,7 +14,7 @@ internal sealed partial class DesktopView
     void HomePage()
     {
         var (state, color) = EstadoRed();
-        Cabecera(L("JUEGO REMOTO", "REMOTE PLAY"), state, color);
+        Cabecera("OQB REMOTE PLAY", state, color);
         if (TarjetaGrande("Connect card", 56, L("JUGAR POR INTERNET", "PLAY ONLINE"), L("Entra con el ID y la clave que", "Enter the ID and password shown"), L("salen en la otra Switch.", "on the other Switch."), false)) { page = Page.Join; error = ""; }
         if (TarjetaGrande("USB card", 648, L("CONECTAR POR USB", "CONNECT BY USB"), L("Un cable y listo: la mejor imagen", "One cable and you're set: the best"), L("y puedes invitar a otros.", "picture, and you can invite others."), true)) { page = Page.Usb; OpenUsbByHand(); }
 
@@ -35,16 +35,9 @@ internal sealed partial class DesktopView
     {
         bool pressed = Zona(name, x, 92, 576, 380, out bool hot, out _, !usbCard);
         Ficha(x, 92, 576, 380, x + 390, 210, 250, hot ? 1.18f : 1);
-        if (usbCard)
-        {
-            draw.PushClipRect(En(x + 1, 93), En(x + 575, 471), true);
-            Cable(En(x + 345, 262), En(x + 345, 330), En(x + 470, 300), En(x + 470, 350), En(x + 470, 400), En(x + 530, 392), En(x + 582, 380));
-            draw.PopClipRect();
-            Caja(x + 334, 262, 22, 24, 4, Hex(0x2B2F38)); Caja(x + 338, 256, 14, 10, 2, Hex(0xAEB6C2));
-            Foto("consola", x + 160, 102, 370, 161);
-        }
-        else Foto("eq_switch_3", x + 160, 100, 394, 230);
-        Letrero(title, x + 34, 366, 56, Blanco, 0, Letra.Titulo, 1);
+        if (usbCard) Foto("cable_casa", x + 329, 258.2f, 246, 178.5f);
+        Foto(usbCard ? "consola" : "consola_juego", x + 160, 102, 370, 161);
+        Letrero(title, x + 34, 366, Idioma.Es ? 50 : 56, Blanco, 0, Letra.Titulo, 1);   // the longer Spanish title would touch the cable
         Letrero(line1, x + 34, 410, 18.5f); Letrero(line2, x + 34, 436, 18.5f);
         if (hot) Foco(x, 92, 576, 380, 20);
         return pressed;
@@ -74,7 +67,7 @@ internal sealed partial class DesktopView
         var (state, color) = EstadoRed();
         Cabecera(L("JUGAR POR INTERNET", "PLAY ONLINE"), state, color);
         Ficha(56, 92, 716, 530, 560, 190, 240);
-        Foto("eq_switch_3", 470, 112, 274, 160);
+        Foto("consola_sala", 466, 124, 282, 122.5f);
         Letrero(L("ENTRA A LA SALA", "JOIN THE ROOM"), 90, 144, 56, Blanco, 0, Letra.Titulo, 1);
         Letrero(L("Escribe el ID y la clave que", "Type the ID and password shown"), 90, 188, 18);
         Letrero(L("salen en la otra Switch.", "on the other Switch."), 90, 213, 18);
@@ -175,7 +168,7 @@ internal sealed partial class DesktopView
         Letrero(L("La abrimos sola en cuanto aparezca.", "It opens by itself as soon as it shows up."), 90, 188, 18);
         (string, string)[] steps =
         {
-            (L("Enciende la Switch", "Turn on the Switch"), L("Con el módulo de Juego remoto instalado.", "With the Remote Play module installed.")),
+            (L("Enciende la Switch", "Turn on the Switch"), L("Con OQB Remote Play instalado.", "With OQB Remote Play installed.")),
             (L("Usa un cable USB-C de datos", "Use a USB-C data cable"), L("Los que solo cargan no sirven.", "Charge-only cables don't work.")),
             (L("Conéctala a esta computadora", "Connect it to this computer"), L("Directo, sin pasar por el dock.", "Directly, not through the dock.")),
         };
@@ -188,11 +181,9 @@ internal sealed partial class DesktopView
             Letrero(steps[i].Item1, 150, y, 21);
             Letrero(steps[i].Item2, 150, y + 27, 16, Hex(0xC4CBD6));
         }
-        Foto(OperatingSystem.IsMacOS() ? "laptop_mac" : "laptop_pc", 862, 240, 341, 196);
-        Cable(En(745, 292), En(745, 400), En(800, 440), En(852, 418));
-        Caja(734, 290, 22, 24, 4, Hex(0x2B2F38)); Caja(738, 284, 14, 10, 2, Hex(0xAEB6C2));
-        Caja(848, 408, 24, 17, 4, Hex(0x2B2F38)); Caja(872, 411, 9, 11, 2, Hex(0xAEB6C2));
-        Foto("consola_apagada", 600, 160, 290, 126);
+        Foto("cable_usb", 636.7f, 270.6f, 205, 200.5f);
+        Foto(OperatingSystem.IsMacOS() ? "laptop_mac" : "laptop_pc", 836.2f, 223.4f, 380, 218.7f);
+        Foto("consola_apagada", 546.9f, 136.9f, 317.7f, 138);
 
         Tarjeta(56, 530, 770, 92);
         if (usbUnavailable || usbError.Length > 0)
@@ -239,7 +230,7 @@ internal sealed partial class DesktopView
     {
         Cabecera(usbSession ? L("CONECTAR POR USB", "CONNECT BY USB") : L("JUGAR POR INTERNET", "PLAY ONLINE"), L("Conectando", "Connecting"), Dorado);
         Ficha(56, 92, 1168, 530, 640, 250, 380);
-        if (usbSession) Foto("consola", 455, 132, 370, 161); else Foto("eq_switch_3", 443, 104, 394, 230);
+        Foto(usbSession ? "consola" : "consola_sala", 455, 132, 370, 161);
         Letrero(usbSession ? L("ABRIENDO TU SWITCH", "OPENING YOUR SWITCH") : L("ENTRANDO A LA SALA", "JOINING THE ROOM"), 640, 366, 56, Blanco, 1, Letra.Titulo, 1);
         Parrafo(usbSession ? L("Tarda unos segundos. No quites el cable.", "It takes a few seconds. Keep the cable in.") : Tr(status), 640, 414, 18.5f, 900, Blanco, 1);
         Girando(640, 474, 18);

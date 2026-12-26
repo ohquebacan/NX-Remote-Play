@@ -1,5 +1,7 @@
 #include "Scenes.hpp"
 #include "Common.hpp"
+#include "Estilo.hpp"
+#include "Idioma.hpp"
 #include "../Network/RendezvousClient.hpp"
 #include "../Network/ConnectorMedia.hpp"
 #include "../Network/LogExport.hpp"
@@ -14,10 +16,9 @@
 
 #include <cstdlib>
 #include <cstdio>
-#include <cfloat>
+#include <cctype>
 #include <algorithm>
 #include <cmath>
-#include <ctime>
 #include <cstring>
 #include <strings.h>
 #include <string>
@@ -30,30 +31,25 @@
 
 namespace
 {
+using namespace Estilo;
+using Idioma::L;
+using Idioma::Tr;
+
 enum class Page
 {
     Home,
     Connect,
     Host,
-    Settings,
-    SystemPatches,
-    ConnectorPlayback,
-    Server,
-    ExportLogs,
-    Updates,
-    Viewers,
-    Trusted
+    Settings, // your name, server, patches, logs and version
+    Viewers,  // one player of the room
+    Trusted,
+    ConnectorPlayback
 };
+
 
 Page currentPage = Page::Home;
 char connectSessionId[6] = {};
 char connectPassword[6] = {};
-int settingsFocus = 0;
-bool settingsUpHeld = false;
-bool settingsDownHeld = false;
-bool settingsActivateHeld = false;
-bool settingsFocusDirty = false;
-bool settingsControllerMode = false;
 bool serverPageFresh = true;
 // Host screen's IPC session to the sysmodule - held open for as long as the
 // Host screen is on-screen instead of reconnecting every single frame (see
@@ -62,102 +58,9 @@ bool serverPageFresh = true;
 // nonstop "client connected"/"client sent Close" spam in a UDP debug log)
 // and starving the render loop enough to visibly lag hover/focus updates.
 bool g_hostingConnected = false;
-// The footer shows what the SYSMODULE is doing (NRO and sysmodule must communicate directly and
-// reflect the same server/state). -1 = sysmodule not reachable over IPC, else the HostingState value it reports.
-int g_footerRegState = -1;
-double g_footerLastPoll = -1000.0;
-Image::Img hostThisSwitchIcon;
-Image::Img connectJoyConIcon;
-Image::Img appLogo;
-
-struct SettingItem
-{
-    const char *label;
-    const char *value;
-};
-struct SettingGroup
-{
-    const char *name;
-    const SettingItem *items;
-    int count;
-};
-
-// The server Settings row opens Page::Server (RenderServer).
-// Its value text is the CURRENT server ("host:port"), kept in this buffer: filled from the
-// sysmodule at startup (InitHost) and updated when Save succeeds on the Server page.
+// The CURRENT server ("host:port"): filled from the sysmodule at startup (InitHost) and updated when Save succeeds.
 char g_serverDisplay[64] = "...";
-// The Nickname row shows the name sent to a console this Switch joins (EditNickname changes it).
-char g_nicknameDisplay[ViewerName::MaxBytes + 1] = "";
-constexpr SettingItem SettingsConnection[] = {
-    {"Rendezvous server", g_serverDisplay},
-    {"Nickname", g_nicknameDisplay},
-};
-constexpr SettingItem SettingsActions[] = {
-    {"System patches", ">"},
-    {"Export logs", ">"},
-};
-// The Updates row shows the latest update check's result (refreshed each frame by RenderSettings).
-char g_updateDisplay[64] = "Not checked";
-constexpr SettingItem SettingsAbout[] = {
-    {"Updates", g_updateDisplay},
-};
-constexpr SettingGroup SettingsGroups[] = {
-    {"Connection", SettingsConnection, sizeof(SettingsConnection) / sizeof(SettingItem)},
-    {"Actions", SettingsActions, sizeof(SettingsActions) / sizeof(SettingItem)},
-    {"About", SettingsAbout, sizeof(SettingsAbout) / sizeof(SettingItem)},
-};
-constexpr int SettingsGroupCount = sizeof(SettingsGroups) / sizeof(SettingGroup);
 
-// Row heights and gaps are doubled right alongside the text (96/72 vs the original
-// 48/36, etc.) - keeping the exact same ratio to font size as before, so a much
-// bigger label still sits inside a proportionally bigger row instead of overflowing it.
-constexpr float SettingsParentHeight = 76.8f, SettingsDetailHeight = 57.6f, SettingsHeaderGap = 12.8f,
-                SettingsRowGap = 6.4f, SettingsGroupGap = 19.2f;
-constexpr float SettingsGroupNameSize = 46.4f, SettingsItemTextSize = 35.2f;
-
-int SettingsTotalCount()
-{
-    int total = 0;
-    for (int i = 0; i < SettingsGroupCount; ++i)
-        total += SettingsGroups[i].count;
-    return total;
-}
-
-float SettingsLayoutHeight()
-{
-    float y = 0.0f;
-    for (int g = 0; g < SettingsGroupCount; ++g)
-        y += SettingsParentHeight + SettingsHeaderGap +
-             SettingsGroups[g].count * (SettingsDetailHeight + SettingsRowGap) + SettingsGroupGap;
-    return y;
-}
-
-// Finds the top Y of the control at the given flattened index, walking the same
-// layout the render loop below uses.
-float SettingsRowY(int targetControlIndex)
-{
-    float y = 0.0f;
-    int idx = 0;
-    for (int g = 0; g < SettingsGroupCount; ++g)
-    {
-        y += SettingsParentHeight + SettingsHeaderGap;
-        for (int o = 0; o < SettingsGroups[g].count; ++o)
-        {
-            if (idx == targetControlIndex)
-                return y;
-            y += SettingsDetailHeight + SettingsRowGap;
-            ++idx;
-        }
-        y += SettingsGroupGap;
-    }
-    return y;
-}
-
-// The system patches ship as plain files in
-// the NX-Remote-Play package; the status line reports whether any are on the SD card.
-constexpr const char *SystemPatchesDescription =
-    "System patches that allow most games that normally cannot be streamed to be streamed with NX-Remote-Play. A few games are reported to crash with them. They are installed with the NX-Remote-Play files and take effect after a reboot. To turn them off, remove the patch files from the folder below.";
-constexpr const char *SystemPatchesSdcardPath = "Sdcard path: /atmosphere/exefs_patches/am/";
 
 // Number of patch files on the SD card, counted when the screen is opened.
 int systemPatchFileCount = 0;
@@ -171,492 +74,6 @@ void RefreshSystemPatchStatus()
             ++systemPatchFileCount;
 }
 
-constexpr ImU32 Color(float r, float g, float b, float a = 1.0f)
-{
-    return IM_COL32(static_cast<int>(r * 255), static_cast<int>(g * 255), static_cast<int>(b * 255),
-                    static_cast<int>(a * 255));
-}
-
-ImVec2 TextSize(const char *text, float size, bool bold = false)
-{
-    ImFont *font = bold ? UI::BoldTypeface() : ImGui::GetFont();
-    return font->CalcTextSizeA(size, FLT_MAX, 0.0f, text);
-}
-
-// The text at the largest size from maxSize down to minSize (steps of 2) that fits the width; text that still does
-// not fit is cut at a whole UTF-8 character and ends in "...". `size` receives the size used.
-std::string FitText(const std::string &text, float width, float maxSize, float minSize, float &size)
-{
-    for (size = maxSize; size >= minSize; size -= 2.0f)
-        if (TextSize(text.c_str(), size, true).x <= width)
-            return text;
-    size = minSize;
-    std::string cut = text;
-    while (cut.size() > 1)
-    {
-        do
-            cut.pop_back();
-        while (cut.size() > 1 && (static_cast<unsigned char>(cut.back()) & 0xC0) == 0x80);
-        if (TextSize((cut + "...").c_str(), size, true).x <= width)
-            break;
-    }
-    return cut + "...";
-}
-
-void Text(ImDrawList *draw, ImVec2 pos, float size, ImU32 color, const char *value, bool bold = false)
-{
-    ImFont *font = bold ? UI::BoldTypeface() : ImGui::GetFont();
-    draw->AddText(font, size, pos, color, value);
-}
-
-ImVec4 Blend(const ImVec4 &topLeft, const ImVec4 &topRight, const ImVec4 &bottomRight, const ImVec4 &bottomLeft,
-             float x, float y)
-{
-    const float invX = 1.0f - x;
-    const float invY = 1.0f - y;
-    return {
-        topLeft.x * invX * invY + topRight.x * x * invY + bottomRight.x * x * y + bottomLeft.x * invX * y,
-        topLeft.y * invX * invY + topRight.y * x * invY + bottomRight.y * x * y + bottomLeft.y * invX * y,
-        topLeft.z * invX * invY + topRight.z * x * invY + bottomRight.z * x * y + bottomLeft.z * invX * y,
-        topLeft.w * invX * invY + topRight.w * x * invY + bottomRight.w * x * y + bottomLeft.w * invX * y,
-    };
-}
-
-void RoundedGradient(ImDrawList *draw, ImVec2 min, ImVec2 max, float radius, const ImVec4 &topLeft,
-                     const ImVec4 &topRight, const ImVec4 &bottomRight, const ImVec4 &bottomLeft)
-{
-    // Match the desktop-client card tessellation so rounded gradient corners
-    // remain smooth on the Switch, browser, and native preview renderers.
-    constexpr int segments = 256;
-    constexpr float pi = 3.14159265f;
-    ImVec2 points[segments * 4 + 4];
-    int count = 0;
-    const ImVec2 centers[] = {{min.x + radius, min.y + radius},
-                              {max.x - radius, min.y + radius},
-                              {max.x - radius, max.y - radius},
-                              {min.x + radius, max.y - radius}};
-    for (int corner = 0; corner < 4; ++corner)
-    {
-        for (int i = 0; i <= segments; ++i)
-        {
-            if (corner && i == 0)
-                continue;
-            const float angle = pi + corner * pi * .5f + i * pi / (2 * segments);
-            points[count++] = centers[corner] + ImVec2(std::cos(angle), std::sin(angle)) * radius;
-        }
-    }
-    const ImVec2 center = (min + max) * .5f;
-    draw->PrimReserve(count * 3, count + 1);
-    const unsigned int centerIndex = draw->_VtxCurrentIdx;
-    draw->PrimWriteVtx(center, draw->_Data->TexUvWhitePixel,
-                       Color(Blend(topLeft, topRight, bottomRight, bottomLeft, .5f, .5f).x,
-                             Blend(topLeft, topRight, bottomRight, bottomLeft, .5f, .5f).y,
-                             Blend(topLeft, topRight, bottomRight, bottomLeft, .5f, .5f).z,
-                             Blend(topLeft, topRight, bottomRight, bottomLeft, .5f, .5f).w));
-    for (int i = 0; i < count; ++i)
-    {
-        const float x = (points[i].x - min.x) / (max.x - min.x);
-        const float y = (points[i].y - min.y) / (max.y - min.y);
-        const ImVec4 color = Blend(topLeft, topRight, bottomRight, bottomLeft, x, y);
-        draw->PrimWriteVtx(points[i], draw->_Data->TexUvWhitePixel, Color(color.x, color.y, color.z, color.w));
-    }
-    for (int i = 0; i < count; ++i)
-    {
-        draw->PrimWriteIdx(centerIndex);
-        draw->PrimWriteIdx(centerIndex + 1 + i);
-        draw->PrimWriteIdx(centerIndex + 1 + ((i + 1) % count));
-    }
-}
-
-void RoundedOutline(ImDrawList *draw, ImVec2 min, ImVec2 max, float radius, ImU32 color, float thickness)
-{
-    constexpr int segments = 256;
-    constexpr float pi = 3.14159265f;
-    ImVec2 points[segments * 4 + 4];
-    int count = 0;
-    const ImVec2 centers[] = {{min.x + radius, min.y + radius},
-                              {max.x - radius, min.y + radius},
-                              {max.x - radius, max.y - radius},
-                              {min.x + radius, max.y - radius}};
-    for (int corner = 0; corner < 4; ++corner)
-        for (int i = 0; i <= segments; ++i)
-        {
-            if (corner && i == 0)
-                continue;
-            const float angle = pi + corner * pi * .5f + i * pi / (2 * segments);
-            points[count++] = centers[corner] + ImVec2(std::cos(angle), std::sin(angle)) * radius;
-        }
-    draw->AddPolyline(points, count, color, true, thickness);
-}
-
-void DrawBackground()
-{
-    const ImVec2 topLeft = ImGui::GetWindowPos();
-    const ImVec2 bottomRight = topLeft + ImGui::GetWindowSize();
-    auto *draw = ImGui::GetWindowDrawList();
-    draw->AddRectFilledMultiColor(topLeft, bottomRight, Color(.035f, .025f, .085f), Color(.025f, .075f, .15f),
-                                  Color(.015f, .025f, .065f), Color(.10f, .018f, .09f));
-    draw->AddCircleFilled(topLeft + ImVec2(150, 90), 245, Color(.08f, .32f, .52f, .16f), 64);
-    draw->AddCircleFilled(topLeft + ImVec2(1125, 120), 290, Color(.25f, .10f, .40f, .14f), 64);
-    draw->AddCircleFilled(topLeft + ImVec2(170, 710), 300, Color(.10f, .34f, .40f, .14f), 64);
-}
-
-void DrawBrand()
-{
-    auto *draw = ImGui::GetWindowDrawList();
-    const ImVec2 origin = ImGui::GetWindowPos();
-    // Real app logo (user-supplied logo, staged via
-    // romfs/app_logo.png), replacing the old two-outlined-rectangles mark,
-    // and the subtitle ("Connect. Play. Control.") dropped entirely -
-    //  design request, matching the same change made to the
-    // Android client and the desktop client (DesktopClientScene.cpp).
-    const ImVec2 logoSize(56, 44);
-    const ImVec2 logoPos = origin + ImVec2(54, 40);
-    draw->AddImage(appLogo, logoPos, logoPos + logoSize);
-    const ImVec2 labelSize = TextSize("NX Remote Play", 48, true);
-    Text(draw, origin + ImVec2(122, 40 + logoSize.y / 2 - labelSize.y / 2), 48, Color(1, 1, 1), "NX Remote Play", true);
-}
-
-bool BackButton()
-{
-    auto *draw = ImGui::GetWindowDrawList();
-    ImGui::SetCursorPos({47, 31});
-    const bool pressed = ImGui::InvisibleButton("back", {54, 54});
-    const ImVec2 p = ImGui::GetItemRectMin();
-    const bool settingsPage = currentPage == Page::Settings;
-    const bool selected =
-        (settingsPage && settingsControllerMode)
-            ? settingsFocus == -1
-            : (ImGui::IsItemHovered() || (settingsPage ? settingsFocus == -1 : ImGui::IsItemFocused()));
-    draw->AddCircleFilled(p + ImVec2(27, 27), 27, selected ? Color(.19f, .28f, .43f, 1) : Color(.05f, .12f, .23f, .92f),
-                          256);
-    if (selected)
-        draw->AddCircle(p + ImVec2(27, 27), 27, Color(.42f, .76f, 1), 256, 2);
-    draw->AddLine(p + ImVec2(30, 18), p + ImVec2(21, 27), Color(.95f, .97f, 1), 3);
-    draw->AddLine(p + ImVec2(21, 27), p + ImVec2(30, 36), Color(.95f, .97f, 1), 3);
-    return settingsPage ? ImGui::IsItemClicked(0) : pressed;
-}
-
-int UpdateSettingsController()
-{
-    ImGuiIO &io = ImGui::GetIO();
-    const int previousFocus = settingsFocus;
-    // Read the physical stick state directly.  The setting list owns navigation,
-    // so it must not depend on ImGui's transient nav-input bookkeeping.
-    const float leftY = g_gamepad.axes[GLFW_GAMEPAD_AXIS_LEFT_Y];
-    const float rightY = g_gamepad.axes[GLFW_GAMEPAD_AXIS_RIGHT_Y];
-    const bool up = g_gamepad.buttons[GLFW_GAMEPAD_BUTTON_DPAD_UP] || leftY < -0.20f || rightY < -0.20f;
-    const bool down = g_gamepad.buttons[GLFW_GAMEPAD_BUTTON_DPAD_DOWN] || leftY > 0.20f || rightY > 0.20f;
-    const bool activate = io.NavInputs[ImGuiNavInput_Activate] > 0.5f;
-    if (io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f)
-        settingsControllerMode = false;
-    if (up && !settingsUpHeld)
-    {
-        settingsControllerMode = true;
-        if (settingsFocus > -1)
-            --settingsFocus;
-    }
-    if (down && !settingsDownHeld)
-    {
-        settingsControllerMode = true;
-        if (settingsFocus < SettingsTotalCount() - 1)
-            ++settingsFocus;
-    }
-    settingsUpHeld = up;
-    settingsDownHeld = down;
-    if (settingsFocus != previousFocus)
-        settingsFocusDirty = true;
-    const int activated = activate && !settingsActivateHeld ? settingsFocus : -2;
-    settingsActivateHeld = activate;
-    return activated;
-}
-
-void DrawNavigationBrand()
-{
-    const ImVec2 labelSize = TextSize("NX Remote Play", 48, true);
-    Text(ImGui::GetWindowDrawList(), ImGui::GetWindowPos() + ImVec2(117, 58 - labelSize.y / 2), 48, Color(1, 1, 1),
-         "NX Remote Play", true);
-}
-
-// The server's announcements between left and right (window units): centred and still when they fit, otherwise
-// scrolling right to left, about three letter heights per second. Drawn only while something is announced and there is
-// room for a few words; it never covers what is beside it. Colour marks ({red}...{/}) colour parts of the text.
-void AnnouncementBanner(float left, float right, float centerY)
-{
-    static std::string source;
-    static std::vector<Network::Announcements::Segment> parts;
-    static std::vector<float> widths;
-    static float width = 0;
-    constexpr float fontSize = 26.0f, height = 42.0f;
-    const std::string text = Network::Announcements::Text();
-    if (text.empty() || right - left < 8 * fontSize)
-        return;
-    if (text != source)
-    {
-        source = text;
-        parts = Network::Announcements::Segments(text);
-        widths.clear();
-        width = 0;
-        for (const auto &part : parts)
-        {
-            widths.push_back(TextSize(part.text.c_str(), fontSize).x);
-            width += widths.back();
-        }
-    }
-    auto *draw = ImGui::GetWindowDrawList();
-    const ImVec2 origin = ImGui::GetWindowPos();
-    const float textY = centerY - TextSize("A", fontSize).y / 2;
-    auto drawAt = [&](float x) {
-        for (size_t i = 0; i < parts.size(); x += widths[i++])
-        {
-            const int32_t rgb = parts[i].rgb;
-            const ImU32 color = rgb < 0 ? Color(.86f, .89f, .96f)
-                                        : Color(((rgb >> 16) & 0xFF) / 255.0f, ((rgb >> 8) & 0xFF) / 255.0f,
-                                                (rgb & 0xFF) / 255.0f);
-            Text(draw, origin + ImVec2(x, textY), fontSize, color, parts[i].text.c_str());
-        }
-    };
-    if (width <= right - left)
-    {
-        drawAt(left + (right - left - width) / 2);
-        return;
-    }
-    const float period = width + 4 * fontSize, offset = std::fmod((float)ImGui::GetTime() * fontSize * 3, period);
-    draw->PushClipRect(origin + ImVec2(left, centerY - height / 2), origin + ImVec2(right, centerY + height / 2), true);
-    for (float x = left - offset; x < right; x += period)
-        drawAt(x);
-    draw->PopClipRect();
-}
-
-void Footer(bool showSettings)
-{
-    auto *draw = ImGui::GetWindowDrawList();
-    const ImVec2 origin = ImGui::GetWindowPos();
-    Network::Announcements::Poll();
-    float settingsRight = 71.0f;
-    if (showSettings)
-    {
-        const char *label = "Settings";
-        const ImVec2 labelSize = TextSize(label, 36, true);
-        // A close-fitting capsule retains a comfortable target without giving the
-        // left footer a pill that outweighs the right-hand status controls.
-        const ImVec2 buttonSize = ImVec2(labelSize.x + 24, 42);
-        settingsRight = 71 + buttonSize.x;
-        ImGui::SetCursorPos({71, 662});
-        const bool pressed = ImGui::InvisibleButton("settings", buttonSize);
-        const ImVec2 p = ImGui::GetItemRectMin();
-        const bool selected = ImGui::IsItemHovered() || ImGui::IsItemFocused();
-        draw->AddRectFilled(p, p + buttonSize, selected ? Color(.19f, .28f, .43f, 1) : Color(.04f, .12f, .23f, .72f),
-                            21);
-        if (selected)
-            draw->AddRect(p, p + buttonSize, Color(.42f, .76f, 1), 21, ImDrawCornerFlags_All, 2);
-        Text(draw, p + ImVec2(12, (42 - labelSize.y) / 2), 36, selected ? Color(.70f, .88f, 1) : Color(.96f, .97f, 1),
-             label, true);
-        if (pressed)
-            currentPage = Page::Settings;
-    }
-    // Rendezvous-server reachability status (, replacing the old
-    // hardcoded "Desktop mockup" placeholder) - added directly after a real
-    // support case where "Connect" appeared to silently do nothing and took a
-    // long manual log-diving session to trace to the PC's Rendezvous.exe
-    // simply not running. "Rendezvous" (not "Relay") deliberately matches
-    // this project's own protocol/namespace naming (RendezvousServer.cs,
-    // Network::Rendezvous) - it's genuinely just a signaling handshake, never
-    // a media relay, so "relay" would be actively misleading here.
-    // Source of truth = the sysmodule's own registration state over IPC (every 2 s, short session; while the Host
-    // page holds its long session that page keeps g_footerRegState current). Only when the sysmodule cannot be
-    // reached does the NRO fall back to its own independent probe of the server.
-    if (!g_hostingConnected && (ImGui::GetTime() - g_footerLastPoll) >= 2.0)
-    {
-        g_footerLastPoll = ImGui::GetTime();
-        int st = -1;
-        if (R_SUCCEEDED(NxRemotePlayConnect()))
-        {
-            HostingSnapshot fs = {};
-            if (R_SUCCEEDED(NxRemotePlayGetHostingState(&fs)))
-                st = (int)fs.state;
-            NxRemotePlayClose();
-        }
-        g_footerRegState = st;
-    }
-    bool serverReachable;
-    const char *status;
-    if (g_footerRegState < 0)
-    {
-        serverReachable = Network::Rendezvous::IsServerReachable();
-        status = serverReachable ? "Rendezvous connected" : "Rendezvous offline";
-    }
-    else if (g_footerRegState == HostingState_Registered)
-    {
-        serverReachable = true;
-        status = "Rendezvous connected";
-    }
-    else if (g_footerRegState == HostingState_Disabled)
-    {
-        serverReachable = false;
-        status = "Hosting off";
-    }
-    else if (g_footerRegState == HostingState_Error)
-    {
-        serverReachable = false;
-        status = "Rendezvous offline";
-    }
-    else
-    {
-        serverReachable = false;
-        status = "Connecting...";
-    }
-    // Home has nowhere to go back to, so it shows only A and +.
-    const char *hints = currentPage == Page::Home ? "A Select   + Close" : "B Back   A Select   + Close";
-    constexpr float statusFontSize = 24.0f;
-    const ImVec2 hintSize = TextSize(hints, 32);
-    const ImVec2 statusSize = TextSize(status, statusFontSize);
-    constexpr float footerCenterY = 683.0f;
-    constexpr float statusStartX = 868.0f;
-    const ImU32 dotColor = serverReachable ? Color(.12f, .88f, .64f) : Color(.94f, .27f, .27f);
-    // Announcements scroll between the Settings button and the server status (home screen only).
-    if (showSettings)
-        AnnouncementBanner(settingsRight + 24, 846 - 8 - 24, footerCenterY);
-    draw->AddCircleFilled(origin + ImVec2(846, footerCenterY), 8, dotColor);
-    Text(draw, origin + ImVec2(statusStartX, footerCenterY - statusSize.y / 2), statusFontSize, Color(.86f, .89f, .96f),
-         status);
-    // Right-aligned to 1230 normally, same as before - but never allowed to
-    // start before the status text actually ends (plus a small gap), so a
-    // longer status string can never overlap it regardless of exact font
-    // metrics on real hardware (deliberately not trusted to just "probably
-    // fit" without being able to see it rendered before this ships).
-    const float hintsX = std::max(1230.0f - hintSize.x, statusStartX + statusSize.x + 24.0f);
-    Text(draw, origin + ImVec2(hintsX, footerCenterY - 16), 32, Color(.86f, .89f, .96f), hints);
-}
-
-bool HomeCard(const char *id, ImVec2 pos, ImVec2 size, ImU32 left, ImU32 right, const char *firstTitleLine,
-              const char *secondTitleLine, bool host, ImVec2 iconNativeSize, float titleFontSize,
-              float sharedIconCenterY, float sharedTitleTopY)
-{
-    ImGui::SetCursorPos(pos);
-    ImGui::PushID(id);
-    const bool pressed = ImGui::InvisibleButton("card", size);
-    const bool hovered = ImGui::IsItemHovered();
-    const bool focused = ImGui::IsItemFocused();
-    const ImVec2 cardPos = ImGui::GetItemRectMin();
-    ImGui::PopID();
-
-    auto *draw = ImGui::GetWindowDrawList();
-    const ImU32 border = (hovered || focused) ? Color(.42f, .76f, 1.0f) : Color(.72f, .80f, 1.0f, .35f);
-    const ImVec4 leftColor = host ? ImVec4(.25f, .66f, .58f, 1) : ImVec4(.08f, .55f, 1, 1);
-    const ImVec4 rightColor = host ? ImVec4(.43f, .20f, .78f, 1) : ImVec4(.20f, .25f, .92f, 1);
-    RoundedGradient(draw, cardPos, cardPos + size, 28, leftColor, rightColor, rightColor, leftColor);
-    RoundedOutline(draw, cardPos, cardPos + size, 28, border, (hovered || focused) ? 4 : 2);
-
-    const ImVec2 firstTitleSize = TextSize(firstTitleLine, titleFontSize, true);
-    const ImVec2 secondTitleSize = secondTitleLine ? TextSize(secondTitleLine, titleFontSize, true) : ImVec2(0, 0);
-    constexpr float titleLineGap = 4.0f;
-
-    // Both home-card icons are scaled (preserving their own art's aspect ratio) to fit
-    // inside the same square footprint, so neither icon reads as bigger than the other.
-    constexpr float iconBoxSize = 82.0f;
-    const float iconLongestSide = iconNativeSize.x > iconNativeSize.y ? iconNativeSize.x : iconNativeSize.y;
-    const ImVec2 iconSize = iconNativeSize * (iconBoxSize / iconLongestSide);
-
-    // Icon and title rows share one Y position across both home cards (anchored to the
-    // Connect card's own layout) so they line up even though icon art differs per card.
-    const ImVec2 iconPos = cardPos + ImVec2((size.x - iconSize.x) / 2, sharedIconCenterY - iconSize.y / 2);
-
-    if (host)
-    {
-        draw->AddImage(hostThisSwitchIcon, iconPos, iconPos + iconSize);
-    }
-    else
-    {
-        draw->AddImage(connectJoyConIcon, iconPos, iconPos + iconSize);
-    }
-    const float firstTitleY = sharedTitleTopY;
-    Text(draw, cardPos + ImVec2((size.x - firstTitleSize.x) / 2, firstTitleY), titleFontSize, Color(1, 1, 1),
-         firstTitleLine, true);
-    if (secondTitleLine)
-        Text(draw, cardPos + ImVec2((size.x - secondTitleSize.x) / 2, firstTitleY + firstTitleSize.y + titleLineGap),
-             titleFontSize, Color(1, 1, 1), secondTitleLine, true);
-    return pressed;
-}
-
-void DrawPanel(ImVec2 pos, ImVec2 size)
-{
-    auto *parentDraw = ImGui::GetWindowDrawList();
-    const ImVec2 panelPos = ImGui::GetWindowPos() + pos;
-    parentDraw->AddRectFilled(panelPos, panelPos + size, Color(.10f, .14f, .23f, .94f), 28);
-    parentDraw->AddRect(panelPos, panelPos + size, Color(.40f, .48f, .67f, .45f), 28, ImDrawCornerFlags_All, 2);
-    ImGui::SetCursorPos(pos);
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0));
-    // NavFlattened is required for D-pad/gamepad focus to cross from the main
-    // window into this child at all - without it, ImGui::IsItemFocused() on
-    // any widget inside (Connect's Connect button, Host's Refresh/Turn Off/
-    // Turn On Hosting buttons) never becomes true via real ImGui Nav, since a
-    // plain BeginChild() is its own separate nav scope that directional input
-    // doesn't automatically enter. Safe here specifically because this panel
-    // is always sized to fit its content exactly (no overflow/scrolling) -
-    // the flag's own doc comment requires that.
-    ImGui::BeginChild("Panel", size, false,
-                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse |
-                          ImGuiWindowFlags_NavFlattened);
-}
-
-void EndPanel()
-{
-    ImGui::EndChild();
-    ImGui::PopStyleColor();
-}
-
-void RenderHome()
-{
-    DrawBrand();
-    // Both home cards share one title font size, one icon square footprint, and one
-    // icon-row/title-row Y position (all anchored to the Connect card's own layout)
-    // so the two cards read as visually even despite using different icon art.
-    constexpr float cardHeight = 350.0f, iconTitleGap = 21.0f, titleLineGap = 4.0f;
-    constexpr float titleFontSize = 74.0f;
-    constexpr float iconBoxSize = 82.0f;
-    const ImVec2 connectFirstTitleSize = TextSize("Connect To", titleFontSize, true);
-    const ImVec2 connectSecondTitleSize = TextSize("A Switch", titleFontSize, true);
-    const float connectTitleHeight = connectFirstTitleSize.y + titleLineGap + connectSecondTitleSize.y;
-    const float connectGroupTop = (cardHeight - (iconBoxSize + iconTitleGap + connectTitleHeight)) / 2;
-    const float sharedIconCenterY = connectGroupTop + iconBoxSize / 2;
-    const float sharedTitleTopY = connectGroupTop + iconBoxSize + iconTitleGap;
-
-    if (HomeCard("Connect", {260, 210}, {340, 350}, Color(.08f, .55f, 1), Color(.20f, .25f, .92f), "Connect To",
-                 "A Switch", false, ImVec2(80, 69), titleFontSize, sharedIconCenterY, sharedTitleTopY))
-        currentPage = Page::Connect;
-    if (HomeCard("Host", {680, 210}, {340, 350}, Color(.25f, .66f, .58f), Color(.43f, .20f, .78f), "Host This",
-                 "Switch", true, ImVec2(82, 55.6f), titleFontSize, sharedIconCenterY, sharedTitleTopY))
-        currentPage = Page::Host;
-    Footer(true);
-}
-
-// Draws `text` centered within [x, x+width] at the top-left `y`. If it fits on one
-// line at `size` it's centered as a single line; otherwise it falls back to
-// left-aligned wrapping (so a longer translation degrades gracefully instead of
-// rendering off-center). Returns the vertical space it consumed.
-float CenteredParagraph(ImDrawList *draw, ImVec2 origin, float x, float y, float width, float size, ImU32 color,
-                        const char *text)
-{
-    const ImVec2 lineSize = TextSize(text, size, false);
-    if (lineSize.x <= width)
-    {
-        Text(draw, origin + ImVec2(x + (width - lineSize.x) / 2.0f, y), size, color, text);
-        return lineSize.y;
-    }
-    ImGui::SetCursorPos({x, y});
-    ImFont *font = ImGui::GetFont();
-    const float savedScale = font->Scale;
-    font->Scale = size / 46.0f;
-    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + width);
-    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(color));
-    ImGui::TextWrapped("%s", text);
-    ImGui::PopStyleColor();
-    ImGui::PopTextWrapPos();
-    const float consumed = ImGui::GetCursorPosY() - y;
-    font->Scale = savedScale;
-    return consumed;
-}
 
 const std::string LastJoinConfigPath = std::string(SDMC) + "/config/nxremoteplay/last_join.txt";
 const std::string NicknameConfigPath = std::string(SDMC) + "/config/nxremoteplay/nickname.txt";
@@ -723,12 +140,6 @@ std::string EffectiveViewerName()
     return g_nickname.empty() ? g_consoleNickname : g_nickname;
 }
 
-void RefreshNicknameDisplay()
-{
-    const std::string name = EffectiveViewerName();
-    std::snprintf(g_nicknameDisplay, sizeof(g_nicknameDisplay), "%s", name.empty() ? "Not set" : name.c_str());
-}
-
 void LoadNickname()
 {
     if (R_SUCCEEDED(setsysInitialize()))
@@ -741,7 +152,6 @@ void LoadNickname()
     std::string text;
     if (ReadSdText(NicknameConfigPath, text))
         g_nickname = ViewerName::Clean(text.substr(0, text.find_first_of("\r\n")));
-    RefreshNicknameDisplay();
 }
 
 // This Switch's device ID as a viewer (Network/DeviceId.hpp): read, or made once and saved.
@@ -763,12 +173,11 @@ void LoadDeviceId()
 void EditNickname()
 {
     std::string text = g_nickname;
-    if (!EditTextWithKeyboard("Your name on the console you join", "Empty = this console's own name", text,
+    if (!EditTextWithKeyboard(L("Tu nombre en la otra Switch", "Your name on the other Switch"), L("Vacío: el nombre de esta consola", "Empty: this console's own name"), text,
                               ViewerName::MaxChars))
         return;
     g_nickname = ViewerName::Clean(text);
     WriteSdText(NicknameConfigPath, g_nickname + "\n");
-    RefreshNicknameDisplay();
 }
 
 // ---- Favorites: saved consoles (name + Session ID + Password) for one-tap joining ----
@@ -878,297 +287,1089 @@ void WriteLastJoinToSd()
     }
 }
 
+// Direct SD-card fallback for the hosting-enabled toggle, independent of any
+// live IPC connection to the sysmodule. Reads/writes the exact same file
+// (`/config/nxremoteplay/hosting_enabled.txt`) the sysmodule's own
+// the host persistence code use - same path,
+// same "absent/non-'0' = on" convention - so both sides always agree
+// regardless of which one last wrote it. This exists specifically so
+// turning hosting on/off from the NRO works even when NxRemotePlay/the sysmodule
+// isn't currently reachable (can't reach it -> can't send live IPC -> the
+// toggle would otherwise be either invisible or a no-op), per explicit user
+// direction: this is meant to be a simple persistent setting, not something
+// that only works while a live session happens to be up.
+const std::string HostingEnabledConfigPath = std::string(SDMC) + "/config/nxremoteplay/hosting_enabled.txt";
+
+bool ReadPersistedHostingEnabledFromSd()
+{
+    // fs::Exists() itself (std::filesystem::exists) is not exception-safe in
+    // its own right - wrapping it too, not just the OpenFile call below, so
+    // nothing in this path can ever throw out of the render loop.
+    try
+    {
+        if (!fs::Exists(HostingEnabledConfigPath))
+            return true;
+        auto bytes = fs::OpenFile(HostingEnabledConfigPath);
+        return bytes.empty() || bytes[0] != '0';
+    }
+    catch (...)
+    {
+        return true;
+    }
+}
+
+void WritePersistedHostingEnabledToSd(bool enabled)
+{
+    // A failed write here must never take the whole app down mid-frame - an
+    // uncaught exception from fs::WriteFile (or CreateDir) would propagate
+    // straight out of the ImGui render loop with nothing above it to catch
+    // it. Matches this project's own established philosophy for this exact
+    // file on the sysmodule side (host persistence: "failures
+    // are logged but not fatal, since a failed persist just means the next
+    // boot falls back to the last successfully-persisted value").
+    try
+    {
+        fs::CreateDir(SDMC "/config/nxremoteplay/");
+        fs::WriteFile(HostingEnabledConfigPath, {static_cast<u8>(enabled ? '1' : '0')});
+    }
+    catch (...)
+    {
+    }
+}
+
+// Shared server file: /config/nxremoteplay/server.txt is the ONE source of truth for the server that the
+// sysmodule AND this NRO use. The NRO is the only writer; the sysmodule re-reads the file every cycle and applies it,
+// and the NRO applies the same file to its own connections (RendezvousClient::LoadServerConfig). Parsing and
+// validation are the identical server_config.h in both programs (checked by Tools/Test-Compatibility.py).
+static bool LoadServerConfigFile(ServerConfig &cfg)
+{
+    ServerCfg_Defaults(&cfg);
+    try
+    {
+        const std::string path = std::string(SDMC) + SERVERCFG_PATH;
+        if (!fs::Exists(path))
+            return false;
+        auto bytes = fs::OpenFile(path);
+        std::string text(bytes.begin(), bytes.end());
+        return ServerCfg_Parse(text.c_str(), &cfg);
+    }
+    catch (...)
+    {
+        return false;
+    }
+}
+
+static bool SaveServerConfigFile(const ServerConfig &cfg)
+{
+    char buf[256];
+    const size_t n = ServerCfg_Format(&cfg, buf, sizeof(buf));
+    if (n == 0)
+        return false;
+    try
+    {
+        fs::CreateDir(SDMC "/config/nxremoteplay/");
+        fs::WriteFile(std::string(SDMC) + SERVERCFG_PATH, std::vector<u8>(buf, buf + n));
+        return true;
+    }
+    catch (...)
+    {
+        return false;
+    }
+}
+
+// Validates "host[:port]" (IP or DNS name, kept as typed, port optional -> 7921) into "host:port".
+static bool NormalizeServerText(const char *text, std::string &out)
+{
+    char o[SERVERCFG_TEXT_MAX];
+    if (!ServerCfg_Normalize(text, o, sizeof(o)))
+        return false;
+    out = o;
+    return true;
+}
+
+// While the NRO is the app in front, the console ignores every viewer's controller, touch and HOME input (all of
+// it; the console's own controls still work). Reported once a second; the console stops blocking 3 s after the
+// last report, so a closed or suspended NRO never leaves the block on. A console that does not know the command answers
+// ERR_IPC_UNKCMD and is not asked again this run.
+void ReportNroFront()
+{
+    static double lastReport = -1000.0;
+    static bool unsupported = false;
+    const double now = ImGui::GetTime();
+    if (unsupported || now - lastReport < 1.0 || appletGetFocusState() != AppletFocusState_InFocus)
+        return;
+    lastReport = now;
+    Result rc;
+    if (g_hostingConnected)
+        rc = NxRemotePlaySetNroFront(true);
+    else
+    {
+        rc = NxRemotePlayConnect();
+        if (R_FAILED(rc))
+            return; // NX-Remote-Play is not running: nobody to block
+        rc = NxRemotePlaySetNroFront(true);
+        NxRemotePlayClose();
+    }
+    if (R_FAILED(rc) && rc == ERR_IPC_UNKCMD)
+        unsupported = true;
+}
+
+// ---- what this Switch is hosting, read from the module ----
+struct Sala
+{
+    bool module = false;     // the module answers
+    bool wanted = true;      // hosting is on (from the SD card while the module does not answer)
+    bool viewersOk = false, trust = false; // the module lists viewers / knows trusted devices
+    HostingSnapshot now = {};
+    ViewerInfo viewers[VIEWER_INFO_SLOTS] = {};
+    double kickedAt[VIEWER_INFO_SLOTS] = {-1000.0, -1000.0, -1000.0};
+} g_sala;
+bool g_sondearYa = true;
+
+bool SalaEncendida()
+{
+    return g_sala.module ? g_sala.now.state != HostingState_Disabled : g_sala.wanted;
+}
+// People can join: with a server, or at least from this network.
+bool SalaAbierta()
+{
+    return g_sala.module && g_sala.now.id[0] &&
+           (g_sala.now.state == HostingState_Registered || g_sala.now.state == HostingState_Error);
+}
+int Jugando()
+{
+    int count = 0;
+    for (const ViewerInfo &viewer : g_sala.viewers)
+        count += viewer.present ? 1 : 0;
+    return count;
+}
+
+// hold: keep one session open and ask four times a second (the pages about the room); otherwise a short session every two
+// seconds. One missed answer changes nothing: only the second in a row means that the module is not there.
+void SondearSala(bool hold)
+{
+    static double last = -1000.0;
+    static int misses = 0, turn = 0;
+    const double now = ImGui::GetTime();
+    if (!g_sondearYa && now - last < (hold ? 0.25 : 2.0))
+        return;
+    const bool all = g_sondearYa || !hold || (++turn & 1);
+    g_sondearYa = false;
+    last = now;
+    if (!g_hostingConnected)
+        g_hostingConnected = R_SUCCEEDED(NxRemotePlayConnect());
+    HostingSnapshot fresh = {};
+    if (g_hostingConnected && R_SUCCEEDED(NxRemotePlayGetHostingState(&fresh)))
+    {
+        misses = 0;
+        g_sala.module = true;
+        g_sala.now = fresh;
+        if (all)
+        {
+            ViewerInfo viewers[VIEWER_INFO_SLOTS] = {};
+            Result rc = 0;
+            for (int slot = 0; slot < VIEWER_INFO_SLOTS && R_SUCCEEDED(rc); ++slot)
+                rc = NxRemotePlayGetViewer(slot, &viewers[slot]);
+            g_sala.viewersOk = R_SUCCEEDED(rc);
+            if (g_sala.viewersOk)
+                memcpy(g_sala.viewers, viewers, sizeof(viewers));
+            TrustedInfo first;
+            g_sala.trust = g_sala.viewersOk && R_SUCCEEDED(NxRemotePlayGetTrusted(0, &first)); // an older module: ERR_IPC_UNKCMD
+        }
+    }
+    else if (++misses >= 2 || !g_hostingConnected)
+    {
+        g_sala.module = false;
+        g_sala.viewersOk = g_sala.trust = false;
+        memset(g_sala.viewers, 0, sizeof(g_sala.viewers));
+        g_sala.wanted = ReadPersistedHostingEnabledFromSd();
+        if (g_hostingConnected)
+            NxRemotePlayClose();
+        g_hostingConnected = false;
+    }
+    if (!hold && g_hostingConnected)
+    {
+        NxRemotePlayClose();
+        g_hostingConnected = false;
+    }
+}
+
+// Hosting on or off is a setting: through the module when it answers, on the SD card (read at its next start) when not.
+void EncenderSala(bool on)
+{
+    static double last = -1000.0;
+    if (ImGui::GetTime() - last < 0.3)
+        return;
+    last = ImGui::GetTime();
+    if (g_sala.module && g_hostingConnected)
+        NxRemotePlaySetHostingEnabled(on);
+    else
+        WritePersistedHostingEnabledToSd(on);
+    g_sala.wanted = on;
+    g_sondearYa = true;
+}
+
+// ---- moving between pages ----
+Page g_desde = Page::Home; // where Settings and Trusted go back to
+int g_focoVida = 0;
+void Ir(Page page, const char *focus)
+{
+    if (page == Page::Settings || page == Page::Trusted)
+        g_desde = currentPage == Page::Host ? Page::Host : Page::Home;
+    if (page == Page::Settings)
+    {
+        serverPageFresh = true;
+        RefreshSystemPatchStatus();
+    }
+    if (page != currentPage)
+        g_sondearYa = true;
+    currentPage = page;
+    PedirFoco = focus;
+    g_focoVida = 2;
+}
+int g_puesto = 0; // the player shown by Page::Viewers
+void Volver()
+{
+    switch (currentPage)
+    {
+    case Page::Settings:
+    case Page::Trusted:
+        if (g_desde == Page::Host)
+            Ir(Page::Host, currentPage == Page::Settings ? "sajustes" : "sconfianza");
+        else
+            Ir(Page::Home, currentPage == Page::Settings ? "hajustes" : "hconfianza");
+        break;
+    case Page::Viewers:
+        Ir(Page::Host, (std::string("puesto") + std::to_string(g_puesto)).c_str());
+        break;
+    case Page::Host:
+        Ir(Page::Home, "compartir");
+        break;
+    case Page::ConnectorPlayback:
+        Ir(Page::Connect, "entrar"); // scenes::Host ends the connection
+        break;
+    default:
+        // Leaving while it is still connecting gives up on it: nobody would see that room open.
+        if (Network::Rendezvous::Connector::GetState() != Network::Rendezvous::State::Idle)
+            Network::Rendezvous::Connector::Disconnect();
+        Ir(Page::Home, "jugar");
+        break;
+    }
+}
+
+// The server's announcements between left and right: centred and still when they fit, otherwise scrolling right to left. Colour
+// marks ({red}...{/}) colour parts of the text.
+void Anuncio(float left, float right, float y)
+{
+    constexpr float size = 17;
+    const std::string text = Network::Announcements::Text();
+    if (text.empty() || right - left < 8 * size)
+        return;
+    const auto parts = Network::Announcements::Segments(text);
+    float width = 0;
+    for (const auto &part : parts)
+        width += Ancho(part.text, size);
+    const auto drawAt = [&](float x) {
+        for (const auto &part : parts)
+        {
+            Letrero(part.text, x, y, size, part.rgb < 0 ? Dorado : Hex((unsigned)part.rgb));
+            x += Ancho(part.text, size);
+        }
+    };
+    if (width <= right - left)
+        return drawAt(left + (right - left - width) / 2);
+    const float period = width + 4 * size, offset = std::fmod((float)ImGui::GetTime() * size * 3, period);
+    Dibujo()->PushClipRect({left, y - 20}, {right, y + 20}, true);
+    for (float x = left - offset; x < right; x += period)
+        drawAt(x);
+    Dibujo()->PopClipRect();
+}
+void Pie(const char *action)
+{
+    Network::Announcements::Poll();
+    Caja(30, 647, 1220, 1, 0, Blanco);
+    const std::string credit = "OQB Remote Play";
+    Letrero(credit, 60, 682, 18, Gris);
+    bool pressed;
+    float x = Ayuda("A", action, 1219, pressed);
+    if (currentPage != Page::Home)
+    {
+        x = Ayuda("B", L("Volver", "Back"), x, pressed);
+        if (pressed)
+            Volver();
+        return;
+    }
+    if (app::HasReturn())
+        x = Ayuda("B", L("Volver a OQB Updater", "Back to OQB Updater"), x, pressed);
+    else
+        x = Ayuda("+", L("Salir", "Exit"), x, pressed);
+    if (pressed)
+        app::RequestExit();
+    Anuncio(60 + Ancho(credit, 18) + 24, x, 682);
+}
+void CabeceraRed(const char *title)
+{
+    const bool online = g_sala.module && g_sala.now.state == HostingState_Registered ? true
+                        : g_sala.module && g_sala.now.state == HostingState_Error    ? false
+                                                                                     : Network::Rendezvous::IsServerReachable();
+    Cabecera(title, online ? L("En línea", "Online") : L("Sin servidor", "No server"), online ? Verde : Dorado);
+}
+void CabeceraSala(const char *title)
+{
+    if (!g_sala.module)
+        Cabecera(title, L("Falta reiniciar", "Restart needed"), Dorado);
+    else if (!SalaEncendida())
+        Cabecera(title, L("Sala cerrada", "Room closed"), Gris);
+    else if (SalaAbierta())
+        Cabecera(title, L("Sala abierta", "Room open"), Verde);
+    else
+        Cabecera(title, g_sala.now.state == HostingState_Error ? L("Sin servidor", "No server") : L("Abriendo sala…", "Opening room…"), Dorado);
+}
+std::string NombreDe(int slot)
+{
+    const ViewerInfo &viewer = g_sala.viewers[slot];
+    return viewer.name[0] ? std::string(viewer.name) : std::string(L("Jugador ", "Player ")) + std::to_string(slot + 1);
+}
+std::string DetalleDe(int slot)
+{
+    const ViewerInfo &viewer = g_sala.viewers[slot];
+    const unsigned s = viewer.seconds;
+    std::string time = s < 10     ? L("recién entró", "just joined")
+                       : s < 60   ? std::to_string(s) + " s"
+                       : s < 3600 ? std::to_string(s / 60) + " min"
+                                  : std::to_string(s / 3600) + " h " + std::to_string(s % 3600 / 60) + " min";
+    return std::string(viewer.kind == ViewerInfoKind_Local ? L("Misma red", "Same network") : "Internet") + "  ·  " + time;
+}
+
+// A list longer than its place. Rows keep their names by position on the screen: past the last (or first) one the list moves
+// under a focus that stays put. A finger drags it.
+struct Lista
+{
+    int first = 0, focused = -1;
+    bool upHeld = false, downHeld = false;
+    float carry = 0;
+
+    void Mover(int count, int visible, float step, ImVec2 min, ImVec2 max, const std::string &name)
+    {
+        first = std::max(0, std::min(first, count - visible));
+        const float stick = g_gamepad.axes[GLFW_GAMEPAD_AXIS_LEFT_Y];
+        const bool up = g_gamepad.buttons[GLFW_GAMEPAD_BUTTON_DPAD_UP] || stick < -0.5f;
+        const bool down = g_gamepad.buttons[GLFW_GAMEPAD_BUTTON_DPAD_DOWN] || stick > 0.5f;
+        if (down && !downHeld && focused == visible - 1 && first + visible < count)
+        {
+            ++first;
+            PedirFoco = name + std::to_string(visible - 1);
+            g_focoVida = 2;
+        }
+        if (up && !upHeld && focused == 0 && first > 0)
+        {
+            --first;
+            PedirFoco = name + "0";
+            g_focoVida = 2;
+        }
+        upHeld = up;
+        downHeld = down;
+        if (ImGui::IsMouseDown(0) && ImGui::IsMouseHoveringRect(min, max, false))
+        {
+            carry += ImGui::GetIO().MouseDelta.y;
+            for (; carry <= -step && first + visible < count; carry += step)
+                ++first;
+            for (; carry >= step && first > 0; carry -= step)
+                --first;
+        }
+        else
+            carry = 0;
+        focused = -1;
+    }
+};
+
+// ---- Juego remoto: the first page ----
+void RenderHome()
+{
+    CabeceraSala("OQB REMOTE PLAY");
+    const struct
+    {
+        const char *name, *picture, *title, *first, *second;
+        Page page;
+        const char *focus;
+        ImVec2 at;
+    } cards[] = {
+        {"jugar", "consola_juego", L("JUGAR OTRA SWITCH", "PLAY ANOTHER SWITCH"), L("Entra con el ID y la clave de la otra", "Join with the other console's ID and"),
+         L("consola y juégala desde esta.", "password, and play it from this one."), Page::Connect, connectSessionId[0] && connectPassword[0] ? "entrar" : "id", {138, 150}},
+        {"compartir", "consola_g", L("COMPARTIR ESTA", "SHARE THIS ONE"), L("Abre la sala y hasta tres amigos", "Open the room and up to three friends"),
+         L("juegan contigo desde donde estén.", "play with you from wherever they are."), Page::Host, "sala", {138, 150}},
+    };
+    for (int i = 0; i < 2; ++i)
+    {
+        const auto &card = cards[i];
+        const float x = 56 + i * 592.f;
+        const Zona zone = Tocar(card.name, x, 92, 576, 420);
+        Ficha(x, 92, 576, 420, x + 390, 220, 250);
+        if (zone.hot)
+            Caja(x, 92, 576, 420, 20, Hex(0xFFFFFF, .03f));
+        Foto(card.picture, x + card.at.x, card.at.y);
+        Letrero(card.title, x + 34, 392, 58, Blanco, 0, Letra::Titulo, 1);
+        Letrero(card.first, x + 34, 440, 19);
+        Letrero(card.second, x + 34, 467, 19);
+        if (zone.ring)
+            Foco(x, 92, 576, 420, 20);
+        if (zone.pressed)
+            Ir(card.page, card.focus);
+    }
+
+    std::string who;
+    for (int slot = 0; slot < VIEWER_INFO_SLOTS; ++slot)
+        if (g_sala.viewers[slot].present)
+            who += (who.empty() ? "" : ", ") + NombreDe(slot);
+    const bool update = Network::UpdateCheck::Current() == Network::UpdateCheck::State::Available;
+    const struct
+    {
+        const char *name, *title;
+        std::string detail;
+    } small[] = {
+        {"hquien", L("Quiénes juegan", "Who's playing"), who.empty() ? L("Nadie por ahora", "Nobody right now") : who},
+        {"hconfianza", L("Equipos de confianza", "Trusted devices"), L("Siempre pueden jugar", "They can always play")},
+        {"hajustes", L("Ajustes", "Settings"), update ? L("Hay una versión nueva", "There's a new version") : L("Tu nombre, servidor y versión", "Your name, server and version")},
+    };
+    for (int i = 0; i < 3; ++i)
+    {
+        const float x = 56 + i * 394.6f;
+        const Zona zone = Tocar(small[i].name, x, 530, 378, 92);
+        Tarjeta(x, 530, 378, 92);
+        if (zone.hot)
+            Caja(x, 530, 378, 92, 16, Hex(0xFFFFFF, .05f));
+        Letrero(small[i].title, x + 24, 562, 20);
+        Linea(small[i].detail, x + 24, 591, 15.5f, 330, i == 2 && update ? Lima : Gris);
+        if (zone.ring)
+            Foco(x, 530, 378, 92);
+        if (zone.pressed)
+            i == 0 ? Ir(Page::Host, "sala") : i == 1 ? Ir(Page::Trusted, "equipo0") : Ir(Page::Settings, update ? "fila4" : "fila0");
+    }
+    Pie(L("Abrir", "Open"));
+}
+
+// ---- Jugar otra Switch ----
+// The system keyboard for one of the two codes: only letters and digits, in capitals.
+bool EscribirCodigo(const char *header, char (&code)[6])
+{
+    std::string text = code;
+    if (!EditTextWithKeyboard(header, L("Cinco letras o números", "Five letters or digits"), text, 5))
+        return false;
+    size_t n = 0;
+    for (char c : text)
+        if (std::isalnum((unsigned char)c) && n < 5)
+            code[n++] = (char)std::toupper((unsigned char)c);
+    std::memset(code + n, 0, sizeof(code) - n);
+    return true;
+}
+void Entrar(const std::string &id, const std::string &password)
+{
+    std::snprintf(connectSessionId, sizeof(connectSessionId), "%s", id.c_str());
+    std::snprintf(connectPassword, sizeof(connectPassword), "%s", password.c_str());
+    WriteLastJoinToSd();
+    if (Network::Rendezvous::Connector::GetState() != Network::Rendezvous::State::Idle)
+        Network::Rendezvous::Connector::Disconnect(); // a try that failed, or one to another console
+    Network::Rendezvous::Connector::SetViewerName(EffectiveViewerName());
+    Network::Rendezvous::Connector::Connect(connectSessionId, connectPassword);
+}
+void GuardarConsola()
+{
+    // Saving an ID that is already saved updates its name and password; an empty name shows the ID.
+    auto existing = std::find_if(g_favorites.begin(), g_favorites.end(), [](const Favorite &fav) { return fav.id == connectSessionId; });
+    std::string name = existing != g_favorites.end() && existing->name != existing->id ? existing->name : "";
+    if (!EditTextWithKeyboard(L("Nombre para esta consola", "Name for this console"), L("Vacío: se usa el ID", "Empty: the ID is used"), name, ViewerName::MaxChars))
+        return;
+    name = ViewerName::Clean(name);
+    Favorite fav{connectSessionId, connectPassword, name.empty() ? std::string(connectSessionId) : name};
+    if (existing != g_favorites.end())
+        *existing = fav;
+    else
+        g_favorites.push_back(fav);
+    SaveFavorites();
+}
 void RenderConnect()
 {
-    // Loaded once, lazily - not at static-init time, so this stays consistent
-    // with the rest of this file's "no real I/O until the screen is actually
-    // used" convention (e.g. RenderHost's own IPC connection).
-    static bool loadedLastJoin = false;
-    if (!loadedLastJoin)
-    {
-        loadedLastJoin = true;
-        ReadLastJoinFromSd();
-    }
+    using Network::Rendezvous::State;
+    namespace Connector = Network::Rendezvous::Connector;
 
     // Register the media callbacks before starting the connector.
     ConnectorMedia::EnsureVideoCallbackRegistered();
     ConnectorMedia::EnsureStillFrameCallbackRegistered();
-
-    // Poll() itself now called once from scenes::Host() - see its own comment.
-    if (Network::Rendezvous::Connector::GetState() == Network::Rendezvous::State::Connected)
+    const State state = Connector::GetState();
+    if (state == State::Connected)
     {
         currentPage = Page::ConnectorPlayback;
         return;
     }
+    const bool joining = state == State::Requesting || state == State::Paired || state == State::Handshaking;
 
-    if (BackButton())
-        currentPage = Page::Home;
-    DrawNavigationBrand();
-    // Panel height = the content below (the saved-consoles list is the tallest column) + 20 padding; it grows while a
-    // status/error line is shown under the content.
-    const float panelHeight =
-        428.0f + (Network::Rendezvous::Connector::GetState() != Network::Rendezvous::State::Idle ? 110.0f : 0.0f);
-    // Vertically centered on the 720px canvas.
-    const float panelY = (UI::WindowHeight - panelHeight) / 2.0f;
-    DrawPanel({ScreenPanel::PosX, panelY}, {ScreenPanel::Width, panelHeight});
+    CabeceraRed(L("JUGAR OTRA SWITCH", "PLAY ANOTHER SWITCH"));
+    Ficha(56, 92, 716, 530, 560, 190, 240);
+    Foto("consola_sala", 470, 112);
+    Letrero(L("ENTRA A OTRA SALA", "JOIN ANOTHER ROOM"), 90, 144, 56, Blanco, 0, Letra::Titulo, 1);
+    Letrero(L("Escribe el ID y la clave que", "Enter the ID and password"), 90, 188, 18);
+    Letrero(L("salen en la otra consola.", "shown on the other console."), 90, 213, 18);
 
-    auto *draw = ImGui::GetWindowDrawList();
-    const ImVec2 panelOrigin = ImGui::GetWindowPos();
-    constexpr float contentX = ScreenPanel::ContentPadding, fieldWidth = ScreenPanel::ContentWidth;
-    constexpr float titleSize = 46.0f * 1.3f;
-
-    float y = contentX;
-    {
-        const char *title = "Connect to another Switch";
-        const ImVec2 titleTextSize = TextSize(title, titleSize, true);
-        Text(draw, panelOrigin + ImVec2(contentX + (fieldWidth - titleTextSize.x) / 2.0f, y), titleSize, Color(1, 1, 1),
-             title, true);
-        y += titleTextSize.y + 8.0f;
-    }
-
-    y += CenteredParagraph(draw, panelOrigin, contentX, y, fieldWidth, 32.0f, Color(.72f, .78f, .92f),
-                           "Enter the Session ID and Password shared by the host.");
-
-    // Left column: Session ID and Password side by side, then Connect and Save. Right column: the saved consoles
-    // (Android and desktop have the same two columns). Field labels use the small "eyebrow" size.
-    constexpr float labelSize = 28.0f, labelGap = 8.0f, columnGap = 24.0f;
-    constexpr float savedWidth = 360.0f, savedGap = 28.0f;
-    constexpr float leftWidth = fieldWidth - savedWidth - savedGap;
-    const ImVec2 fieldPadding(20, 10);
-    const float columnWidth = (leftWidth - columnGap) / 2.0f;
-    const float column2X = contentX + columnWidth + columnGap;
-    const float savedX = contentX + leftWidth + savedGap;
-
-    y += 24.0f;
-    float listTop;
-    {
-        const ImVec2 label1Size = TextSize("SESSION ID", labelSize, true);
-        const ImVec2 label2Size = TextSize("PASSWORD", labelSize, true);
-        Text(draw, panelOrigin + ImVec2(contentX + (columnWidth - label1Size.x) / 2.0f, y), labelSize,
-             Color(.55f, .60f, .70f), "SESSION ID", true);
-        Text(draw, panelOrigin + ImVec2(column2X + (columnWidth - label2Size.x) / 2.0f, y), labelSize,
-             Color(.55f, .60f, .70f), "PASSWORD", true);
-        const std::string savedLabel =
-            g_favorites.size() > 4 ? "SAVED (" + std::to_string(g_favorites.size()) + ")" : std::string("SAVED");
-        Text(draw, panelOrigin + ImVec2(savedX + 4, y), labelSize, Color(.55f, .60f, .70f), savedLabel.c_str(), true);
-        y += label1Size.y + labelGap;
-        listTop = y;
-    }
-
-    ImGui::SetCursorPos({contentX, y});
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, fieldPadding);
-    ImGui::PushItemWidth(columnWidth);
-    InputTextWithKeyboard("##session", connectSessionId, sizeof(connectSessionId), "Session ID", true,
-                          ImGuiInputTextFlags_CharsUppercase);
-    ImGui::PopItemWidth();
-    ImGui::PopStyleVar();
-    const float fieldBottom = ImGui::GetCursorPosY();
-
-    ImGui::SetCursorPos({column2X, y});
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, fieldPadding);
-    ImGui::PushItemWidth(columnWidth);
-    InputTextWithKeyboard("##password", connectPassword, sizeof(connectPassword), "Password", true,
-                          ImGuiInputTextFlags_CharsUppercase);
-    ImGui::PopItemWidth();
-    ImGui::PopStyleVar();
-
-    auto join = [](const std::string &id, const std::string &password) {
-        std::snprintf(connectSessionId, sizeof(connectSessionId), "%s", id.c_str());
-        std::snprintf(connectPassword, sizeof(connectPassword), "%s", password.c_str());
-        WriteLastJoinToSd();
-        Network::Rendezvous::Connector::SetViewerName(EffectiveViewerName());
-        Network::Rendezvous::Connector::Connect(connectSessionId, connectPassword);
+    const char *idHeader = L("ID de la otra Switch", "The other Switch's ID"), *keyHeader = L("Clave de la otra Switch", "The other Switch's password");
+    const Zona id = Tocar("id", 82, 308, 300, 84), key = Tocar("clave", 416, 308, 300, 84);
+    Codigo("ID", connectSessionId, 90, 300, true, true);
+    Codigo(L("CLAVE", "PASSWORD"), connectPassword, 424, 300, true, true);
+    if (id.ring)
+        Foco(82, 308, 300, 84);
+    if (key.ring)
+        Foco(416, 308, 300, 84);
+    const auto focus = [](const char *name) {
+        PedirFoco = name;
+        g_focoVida = 2;
     };
-    auto accentButton = [&](const char *label, ImVec2 size, bool primary) {
-        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 32);
-        ImGui::PushStyleColor(ImGuiCol_Button, primary ? ImVec4(.08f, .43f, .96f, 1) : ImVec4(.12f, .20f, .34f, 1));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(.19f, .28f, .43f, 1));
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(.12f, .32f, .64f, 1));
-        const bool pressed = ImGui::Button(label, size);
-        const ImVec2 pos = ImGui::GetItemRectMin(), itemSize = ImGui::GetItemRectSize();
-        if (ImGui::IsItemHovered() || ImGui::IsItemFocused())
-            draw->AddRect(pos, pos + itemSize, Color(.42f, .76f, 1), 32, ImDrawCornerFlags_All, 2);
-        ImGui::PopStyleColor(3);
-        ImGui::PopStyleVar();
-        return pressed;
-    };
+    const auto next = [&] { focus(std::strlen(connectSessionId) < 5 ? "id" : std::strlen(connectPassword) < 5 ? "clave" : "entrar"); };
+    if (id.pressed && !joining && EscribirCodigo(idHeader, connectSessionId))
+        next();
+    if (key.pressed && !joining && EscribirCodigo(keyHeader, connectPassword))
+        next();
 
-    y = fieldBottom + 30.0f;
-    constexpr float saveWidth = 150.0f;
-    ImGui::SetCursorPos({contentX, y});
-    if (accentButton("Connect", {leftWidth - saveWidth - 16.0f, 66}, true))
-        join(connectSessionId, connectPassword);
-    const float buttonsBottom = ImGui::GetCursorPosY();
-    ImGui::SetCursorPos({contentX + leftWidth - saveWidth, y});
-    if (accentButton("Save", {saveWidth, 66}, false) && connectSessionId[0] && connectPassword[0])
+    if (joining)
     {
-        // Saving an ID that is already saved updates its name and password; an empty name shows the ID.
-        auto existing = std::find_if(g_favorites.begin(), g_favorites.end(),
-                                     [](const Favorite &fav) { return fav.id == connectSessionId; });
-        std::string name = existing != g_favorites.end() && existing->name != existing->id ? existing->name : "";
-        const bool named = EditTextWithKeyboard("Name for this console", "Empty = the Session ID", name,
-                                                ViewerName::MaxChars);
-        if (named)
+        const std::string step = Tr(Connector::GetStatusText());
+        Girando(102, 440, 11);
+        Linea(step.empty() ? L("Conectando…", "Connecting…") : step, 126, 440, 17, 600);
+    }
+    else if (state == State::Error)
+        Parrafo(Tr(Connector::GetErrorMessage()), 90, 428, 16, 640, Rojo);
+    else
+        Linea(L("Toca las casillas para escribir. No hace falta usar mayúsculas.", "Tap the boxes to type. Capitals are not needed."), 90, 440, 16, 640, Gris);
+
+    // One name for both, so the focus stays on the button while it changes.
+    if (Boton("entrar", joining ? L("Cancelar", "Cancel") : L("Entrar", "Join"), 250, 520, 320, joining ? Tono::Peligro : Tono::Lleno))
+    {
+        if (joining)
+            Connector::Disconnect();
+        else if (std::strlen(connectSessionId) < 5)
         {
-            name = ViewerName::Clean(name);
-            Favorite fav{connectSessionId, connectPassword, name.empty() ? std::string(connectSessionId) : name};
-            if (existing != g_favorites.end())
-                *existing = fav;
+            if (EscribirCodigo(idHeader, connectSessionId))
+                next();
+        }
+        else if (std::strlen(connectPassword) < 5)
+        {
+            if (EscribirCodigo(keyHeader, connectPassword))
+                next();
+        }
+        else
+            Entrar(connectSessionId, connectPassword);
+    }
+    const bool complete = std::strlen(connectSessionId) == 5 && std::strlen(connectPassword) == 5;
+    if (Boton("guardar", L("Guardar", "Save"), 562, 520, 260, Tono::Borde, complete && !joining))
+        GuardarConsola();
+
+    // Saved consoles. The x asks once more before it removes one.
+    static Lista list;
+    static std::string removing;
+    static double removingUntil = 0;
+    const int count = (int)g_favorites.size(), visible = count > 3 ? 4 : 3;
+    list.Mover(count, visible, 112, {796, 142}, {1224, 142 + visible * 112.f}, "guardada");
+    Letrero(L("GUARDADAS", "SAVED"), 812, 112, 28, Blanco, 0, Letra::Pixel);
+    if (count > visible)
+        Letrero(std::to_string(list.first + 1) + "-" + std::to_string(list.first + visible) + L(" de ", " of ") + std::to_string(count), 1216, 112, 15, Gris, 2);
+    int remove = -1, join = -1;
+    for (int row = 0; row < visible && list.first + row < count; ++row)
+    {
+        const Favorite &fav = g_favorites[list.first + row];
+        const float y = 142 + row * 112.f;
+        const std::string number = std::to_string(row);
+        const Zona main = Tocar(("guardada" + number).c_str(), 796, y, 372, 98), cross = Tocar(("quitar" + number).c_str(), 1168, y + 24, 50, 50);
+        const bool sure = removing == fav.id && ImGui::GetTime() < removingUntil;
+        Tarjeta(796, y, 428, 98);
+        if (main.hot)
+            Caja(796, y, 372, 98, 16, Hex(0xFFFFFF, .05f));
+        Foto("ic_switch", 810, y + 13);
+        Linea(fav.name, 902, y + 37, 21, 178);
+        Letrero("ID " + fav.id, 902, y + 64, 15, Gris);
+        Letrero(sure ? L("¿Quitar?", "Remove?") : L("Entrar", "Join"), 1156, y + 50, 17, sure ? Rojo : Lima, 2);
+        if (cross.hot || sure)
+            Punto(1193, y + 49, 20, Hex(0xF09595, sure ? .3f : .18f));
+        Equis(1193, y + 49, 6, sure || cross.hot ? Rojo : Gris);
+        if (main.ring)
+            Foco(796, y, 372, 98);
+        if (cross.ring)
+            Foco(1170, y + 26, 46, 46, 23);
+        if (main.ring || cross.ring)
+            list.focused = row;
+        if (main.pressed && !joining)
+            join = list.first + row;
+        if (cross.pressed)
+        {
+            if (sure)
+                remove = list.first + row;
+            removing = fav.id;
+            removingUntil = ImGui::GetTime() + 4;
+        }
+    }
+    if (count < visible)
+    {
+        const float y = 142 + count * 112.f;
+        Caja(796, y, 428, 144, 16, Hex(0x050407, .62f), Hex(0xFFFFFF, .1f));
+        Letrero(L("Guarda una consola", "Save a console"), 820, y + 36, 19);
+        Parrafo(L("La próxima vez entras con un toque, mientras no cambie su código.", "Next time you join with one tap, as long as its code stays the same."), 820, y + 67, 15.5f, 380, Gris);
+    }
+    if (join >= 0)
+    {
+        const Favorite fav = g_favorites[join];
+        Entrar(fav.id, fav.password);
+        focus("entrar");
+    }
+    if (remove >= 0)
+    {
+        g_favorites.erase(g_favorites.begin() + remove);
+        SaveFavorites();
+        removing.clear();
+        focus("entrar");
+    }
+    Pie(id.ring || key.ring ? L("Escribir", "Type") : L("Elegir", "Select"));
+}
+
+// ---- Compartir esta Switch ----
+void RenderHost()
+{
+    const bool on = SalaEncendida(), open = SalaAbierta(), broken = !g_sala.module,
+               failed = !broken && g_sala.now.state == HostingState_Error && !open;
+    CabeceraSala(L("COMPARTIR ESTA SWITCH", "SHARE THIS SWITCH"));
+    Ficha(56, 92, 1168, 250, 960, 190, 260, open);
+    Foto(open ? "consola" : "consola_apagada", 830, 112);
+    if (open)
+        for (int slot = 0; slot < VIEWER_INFO_SLOTS; ++slot)
+            if (g_sala.viewers[slot].present)
+                Foto("consola_" + std::to_string(slot + 1), 830, 112);
+
+    const char *title = broken   ? L("FALTA REINICIAR", "RESTART NEEDED")
+                        : !on    ? L("SALA CERRADA", "ROOM CLOSED")
+                        : open   ? L("SALA ABIERTA", "ROOM OPEN")
+                        : failed ? L("NO SE PUDO ABRIR", "COULD NOT OPEN")
+                                 : L("ABRIENDO SALA", "OPENING ROOM");
+    const char *detail = broken   ? L("OQB Remote Play no está encendido. Reinicia la consola para usarlo.", "OQB Remote Play isn't running. Restart the console to use it.")
+                         : !on    ? L("Nadie puede entrar. Ábrela y te damos un código.", "Nobody can join. Open it and you get a code.")
+                         : open   ? L("En el otro equipo, abre OQB Remote Play y escribe:", "On the other device, open OQB Remote Play and enter:")
+                         : failed ? L("Lo intentamos de nuevo solos.", "We keep trying by ourselves.")
+                                  : L("Un momento, estamos pidiendo tu código.", "One moment, we're asking for your code.");
+    Letrero(title, 90, 136, 56, Blanco, 0, Letra::Titulo, 1);
+    Linea(detail, 90, 176, 18, 720);
+    Codigo("ID", open ? g_sala.now.id : "", 90, 206, false, open);
+    Codigo(L("CLAVE", "PASSWORD"), open ? g_sala.now.password : "", 400, 206, false, open);
+
+    std::string note = L("El código aparece aquí al abrir la sala.", "The code shows up here when you open the room.");
+    ImU32 noteColor = Gris;
+    if (g_sala.module && g_sala.now.notice[0] && g_sala.now.noticeAgeSec < 30)
+        note = Tr(g_sala.now.notice), noteColor = Verde;
+    else if (open && g_sala.now.state == HostingState_Error)
+        note = L("No hay servidor: por ahora el código solo sirve en tu red.", "No server: for now the code only works on your network."), noteColor = Dorado;
+    else if (open)
+        note = L("Quien tenga el código puede controlar tu consola.", "Whoever has the code can control your console."), noteColor = Dorado;
+    else if (failed)
+        note = Tr(g_sala.now.errorMessage), noteColor = Rojo;
+    Linea(note, 90, 316, 16, 720, noteColor);
+
+    if (on && !broken && !open && !failed)
+        Girando(706, 252, 20);
+    if (Boton("sala", on ? L("Cerrar sala", "Close room") : L("Abrir sala", "Open room"), 1010, 304, 250, on ? Tono::Borde : Tono::Lleno))
+        EncenderSala(!on);
+
+    for (int slot = 0; slot < VIEWER_INFO_SLOTS; ++slot)
+    {
+        const float x = 56 + slot * 394.6f;
+        const bool taken = open && g_sala.viewers[slot].present;
+        const unsigned color = Jugador[slot];
+        Zona zone{};
+        if (taken)
+            zone = Tocar(("puesto" + std::to_string(slot)).c_str(), x, 402, 378, 146);
+        Tarjeta(x, 402, 378, 146);
+        if (taken)
+            Caja(x, 402, 378, 146, 16, Hex(color, zone.hot ? .16f : .08f), Hex(color, .7f), 1.5f);
+        Foto(taken ? "control_" + std::to_string(slot + 1) : "control_libre", x + 205, 349);
+        Letrero(L("J", "P") + std::to_string(slot + 1), x + 24, 440, 40, taken ? Hex(color) : Hex(0xA3A3A3, .55f), 0, Letra::Pixel);
+        const bool leaving = taken && ImGui::GetTime() - g_sala.kickedAt[slot] < 4;
+        Linea(taken ? NombreDe(slot) : open ? L("Libre", "Free") : L("Vacío", "Empty"), x + 24, 490, 20, 330, taken ? Blanco : Gris);
+        Linea(leaving ? L("Saliendo…", "Leaving…") : taken ? DetalleDe(slot) : open ? L("Esperando jugador", "Waiting for a player") : L("Abre la sala para jugar", "Open the room to play"),
+              x + 24, 519, 16, 330, leaving ? Dorado : Gris);
+        if (zone.ring)
+            Foco(x, 402, 378, 146);
+        if (zone.pressed && !leaving)
+        {
+            g_puesto = slot;
+            Ir(Page::Viewers, "pcontroles");
+        }
+    }
+
+    const struct
+    {
+        const char *name, *label;
+        bool enabled;
+    } buttons[] = {{"scodigo", L("Código nuevo", "New code"), open}, {"sconfianza", L("Equipos de confianza", "Trusted devices"), true}, {"sajustes", L("Ajustes", "Settings"), true}};
+    for (int i = 0; i < 3; ++i)
+    {
+        const float x = 56 + i * 394.6f;
+        const Zona zone = Tocar(buttons[i].name, x, 566, 378, 56);
+        Tarjeta(x, 566, 378, 56, 14);
+        if (zone.hot && buttons[i].enabled)
+            Caja(x, 566, 378, 56, 14, Hex(0xFFFFFF, .05f));
+        Letrero(buttons[i].label, x + 189, 594, 18, buttons[i].enabled ? Blanco : Gris, 1);
+        if (zone.ring)
+            Foco(x, 566, 378, 56, 14);
+        if (!zone.pressed || !buttons[i].enabled)
+            continue;
+        if (i == 0)
+        {
+            NxRemotePlayRequestNewCode();
+            g_sondearYa = true;
+        }
+        else
+            i == 1 ? Ir(Page::Trusted, "equipo0") : Ir(Page::Settings, "fila0");
+    }
+    Pie(L("Elegir", "Select"));
+}
+
+// ---- Quién juega: one player ----
+void RenderViewers()
+{
+    ViewerInfo &viewer = g_sala.viewers[g_puesto];
+    if (!viewer.present)
+        return Ir(Page::Host, "sala"); // they left
+    // An older module reports no permissions; only a device that proved its key can be trusted, and a trusted one is never blocked.
+    const bool permissions = viewer.flags & VIEWER_FLAG_SUPPORTED, canTrust = viewer.flags & VIEWER_FLAG_HAS_KEY,
+               trusted = viewer.flags & VIEWER_FLAG_TRUSTED;
+    const std::string number = std::to_string(g_puesto + 1);
+    Cabecera(L("QUIÉN JUEGA", "WHO'S PLAYING"), std::to_string(Jugando()) + L(" de 3 puestos", " of 3 places"), Celeste);
+    Ficha(56, 92, 460, 530, 286, 230, 230);
+    Foto("control_" + number + "g", 126, 120);
+    Letrero(L("J", "P") + number, 90, 398, 62, Hex(Jugador[g_puesto]), 0, Letra::Pixel);
+    Linea(NombreDe(g_puesto), 90, 452, 26, 392);
+    Linea(DetalleDe(g_puesto), 90, 486, 17, 392, Gris);
+    if (trusted)
+        Pildora(90, 536, L("De confianza", "Trusted"), 0x9DEA9A);
+
+    const char *always = L("Siempre puede: es de confianza", "Always allowed: it's trusted"), *old = L("El módulo de la Switch es antiguo", "The Switch's module is an old one");
+    const auto permission = [&](const char *name, const char *title, const char *detail, float y, u32 flag) {
+        const bool on = trusted || !(viewer.flags & flag), usable = permissions && !trusted;
+        const Zona zone = Fila(name, title, trusted ? always : permissions ? detail : old, 536, y, 688, 98, 540, usable ? Blanco : Gris);
+        Interruptor(1130, y + 33, on, usable ? 1 : .4f);
+        if (!zone.pressed || !usable)
+            return;
+        const u32 flags = (viewer.flags & (VIEWER_FLAG_NO_CONTROLS | VIEWER_FLAG_NO_HOME)) ^ flag;
+        if (R_SUCCEEDED(NxRemotePlaySetViewerPermissions(g_puesto, flags)))
+            viewer.flags = (uint8_t)((viewer.flags & ~(VIEWER_FLAG_NO_CONTROLS | VIEWER_FLAG_NO_HOME)) | flags);
+    };
+    permission("pcontroles", L("Controles", "Controls"), L("Puede jugar con sus botones", "Can play with its buttons"), 92, VIEWER_FLAG_NO_CONTROLS);
+    permission("phome", L("Botón HOME", "HOME button"), L("Puede ir al menú de tu consola", "Can go to your console's menu"), 204, VIEWER_FLAG_NO_HOME);
+    const Zona trust = Fila("pconfianza", L("De confianza", "Trusted"), canTrust ? L("Lo recordamos y nunca se bloquea", "Remembered, and never blocked") : L("Su app no lo permite", "Its app doesn't support this"),
+                            536, 316, 688, 98, 540, canTrust ? Blanco : Gris);
+    Interruptor(1130, 349, trusted, canTrust ? 1 : .4f);
+    if (trust.pressed && canTrust && R_SUCCEEDED(NxRemotePlaySetViewerTrusted(g_puesto, !trusted)))
+        viewer.flags ^= VIEWER_FLAG_TRUSTED;
+    const Zona kick = Fila("psacar", L("Sacar de la sala", "Remove from the room"), L("No puede volver durante un minuto", "Can't come back for a minute"), 536, 428, 688, 98, 620, Rojo);
+    Letrero(L("Los cambios se guardan al momento.", "Changes are saved right away."), 536, 574, 16, Gris);
+    Pie(kick.ring ? L("Sacar", "Remove") : L("Cambiar", "Change"));
+    if (kick.pressed && R_SUCCEEDED(NxRemotePlayKickViewer(g_puesto)))
+    {
+        g_sala.kickedAt[g_puesto] = ImGui::GetTime();
+        Ir(Page::Host, "sala");
+    }
+}
+
+// ---- Equipos de confianza: every one the console remembers, connected or not ----
+void RenderTrusted()
+{
+    static TrustedInfo devices[16] = {};
+    static int count = 0;
+    static bool ok = false;
+    static double last = -1000.0;
+    static Lista list;
+    static std::string removing;
+    static double removingUntil = 0;
+    const double now = ImGui::GetTime();
+    static int lastFrame = 0;
+    if (ImGui::GetFrameCount() != lastFrame + 1)
+        last = -1000.0; // the page was just opened: read the list right away
+    lastFrame = ImGui::GetFrameCount();
+    if (now - last >= 1 && g_hostingConnected)
+    {
+        last = now;
+        TrustedInfo fresh[16] = {};
+        Result rc = 0;
+        int n = 0;
+        for (; n < 16; ++n)
+            if (R_FAILED(rc = NxRemotePlayGetTrusted(n, &fresh[n])) || !fresh[n].present)
+                break;
+        ok = R_SUCCEEDED(rc);
+        if (ok)
+        {
+            memcpy(devices, fresh, sizeof(devices));
+            count = n;
+        }
+    }
+
+    CabeceraSala(L("EQUIPOS DE CONFIANZA", "TRUSTED DEVICES"));
+    Ficha(56, 92, 460, 530, 286, 230, 230);
+    Foto("control_1g", 126, 120);
+    Letrero(L("SIEMPRE PUEDEN JUGAR", "THEY CAN ALWAYS PLAY"), 90, 398, 46, Blanco, 0, Letra::Titulo, 1);
+    Parrafo(L("Sus botones y HOME siempre funcionan, aunque tengas esta app abierta.", "Their buttons and HOME always work, even while this app is open."), 90, 442, 17, 392);
+    Parrafo(L("Para agregar uno, entra a su puesto en la sala y enciende De confianza.", "To add one, open its place in the room and turn on Trusted."), 90, 516, 16, 392, Gris);
+
+    constexpr int visible = 5;
+    if (!g_sala.module || !ok || count == 0)
+    {
+        Tarjeta(536, 92, 688, 98);
+        const char *note = !g_sala.module            ? L("OQB Remote Play no está encendido", "OQB Remote Play isn't running")
+                           : ok                      ? L("Todavía no hay ninguno", "None yet")
+                           : g_sala.trust            ? L("Buscando…", "Reading…")
+                                                     : L("El módulo de la Switch es antiguo", "The Switch's module is an old one");
+        Letrero(note, 564, 129, 21, Gris);
+        Letrero(!g_sala.module ? L("Reinicia la consola para usarlo.", "Restart the console to use it.") : ok ? L("Los que agregues salen aquí.", "The ones you add show up here.") : "", 564, 157, 16, Gris);
+    }
+    else
+    {
+        list.Mover(count, visible, 108, {536, 92}, {1224, 622}, "equipo");
+        for (int row = 0; row < visible && list.first + row < count; ++row)
+        {
+            const TrustedInfo &device = devices[list.first + row];
+            const float y = 92 + row * 108.f;
+            const bool sure = removing == device.key && now < removingUntil;
+            // The last digits of its key tell two devices with the same name apart.
+            const Zona zone = Fila(("equipo" + std::to_string(row)).c_str(), device.name[0] ? device.name : L("Sin nombre", "No name"),
+                                   std::string(L("Su clave termina en ", "Its key ends in ")) + (device.key + 28), 536, y, 688, 98, 480);
+            Letrero(sure ? L("¿Quitar?", "Remove?") : L("Quitar", "Remove"), 1196, y + 50, 17, sure ? Rojo : Gris, 2);
+            if (zone.ring)
+                list.focused = row;
+            if (!zone.pressed)
+                continue;
+            if (sure && R_SUCCEEDED(NxRemotePlayForgetTrusted(device.key)))
+            {
+                last = -1000.0;
+                removing.clear();
+                continue;
+            }
+            removing = device.key;
+            removingUntil = now + 4;
+        }
+        if (count > visible)
+            Letrero(std::to_string(list.first + 1) + "-" + std::to_string(list.first + visible) + L(" de ", " of ") + std::to_string(count), 90, 596, 15, Gris);
+    }
+    Pie(count > 0 ? L("Quitar", "Remove") : L("Elegir", "Select"));
+}
+
+// ---- Ajustes: five subjects on the left, the chosen one on the right ----
+int g_tema = 0;
+void Titulo(const char *title, const char *first, const char *second, const char *picture, float px, float py)
+{
+    Foto(picture, px, py);
+    Letrero(title, 630, 144, 56, Blanco, 0, Letra::Titulo, 1);
+    Letrero(first, 630, 188, 18);
+    Letrero(second, 630, 214, 18);
+}
+Zona Campo(const char *name, const std::string &title, const std::string &value, float y, ImU32 color)
+{
+    const Zona zone = Tocar(name, 614, y, 592, 82);
+    Caja(614, y, 592, 82, 16, Hex(0x050407, .62f), Hex(0xFFFFFF, zone.hot ? .3f : .1f));
+    Linea(title, 638, y + 30, 20, 460);
+    Linea(value, 638, y + 58, 16, 460, color);
+    if (zone.ring)
+        Foco(614, y, 592, 82);
+    return zone;
+}
+void TemaServidor()
+{
+    static char shown[64] = "", custom[64] = "";
+    static bool useDefault = true;
+    static int result = 0; // 1 saved, -1 not valid, -2 not written
+    const auto copy = [](char (&to)[64], const char *from) { std::snprintf(to, sizeof(to), "%s", from); };
+    if (serverPageFresh)
+    {
+        // The shared file is the truth: both programs apply it. An install without one starts from what the module uses.
+        serverPageFresh = false;
+        result = 0;
+        ServerConfig cfg;
+        const bool haveFile = LoadServerConfigFile(cfg);
+        useDefault = cfg.useDefault;
+        copy(custom, cfg.customServer);
+        copy(shown, cfg.defaultServer);
+        if (!haveFile && strchr(g_serverDisplay, ':') && strcasecmp(g_serverDisplay, SERVERCFG_BUILTIN_DEFAULT) != 0)
+        {
+            useDefault = false;
+            copy(custom, g_serverDisplay);
+        }
+    }
+    Titulo(L("SERVIDOR", "SERVER"), L("Presenta a los dos equipos.", "It introduces the two devices."), L("El juego no pasa por él.", "The game doesn't go through it."), "router", 930, 112);
+    const Zona toggle = Campo("tservidor", L("Usar el de siempre", "Use the usual one"), shown, 330, useDefault ? Celeste : Gris);
+    Interruptor(1120, 355, useDefault);
+    if (toggle.pressed)
+    {
+        useDefault = !useDefault;
+        result = 0;
+    }
+    if (useDefault)
+    {
+        Linea(L("Cámbialo solo si tú o un amigo tienen uno propio.", "Change it only if you or a friend run your own."), 630, 452, 16, 560, Gris);
+        Linea(L("Los dos equipos deben usar el mismo.", "Both devices must use the same one."), 630, 478, 16, 560, Gris);
+    }
+    else if (Campo("tpropio", L("Tu servidor", "Your server"), custom[0] ? custom : L("Toca para escribir la dirección", "Tap to type the address"), 424, custom[0] ? Celeste : Gris).pressed)
+    {
+        std::string text = custom;
+        if (EditTextWithKeyboard(L("Dirección del servidor", "Server address"), L("Nombre o IP, con :puerto si hace falta", "Name or IP, with :port if needed"), text, 63))
+        {
+            copy(custom, text.c_str());
+            result = 0;
+        }
+    }
+    if (Boton("tguardar", L("Guardar", "Save"), 910, 552, 300))
+    {
+        ServerConfig cfg;
+        LoadServerConfigFile(cfg); // keeps the file's "default=" line
+        std::string own;
+        const bool valid = NormalizeServerText(custom, own);
+        if (valid)
+            std::snprintf(cfg.customServer, sizeof(cfg.customServer), "%s", own.c_str());
+        result = !useDefault && !valid ? -1 : -2;
+        cfg.useDefault = useDefault;
+        if (result != -1 && SaveServerConfigFile(cfg))
+        {
+            // The file is the only place it is kept; a running module is told too, so that it changes right now.
+            const std::string effective = ServerCfg_Effective(&cfg);
+            const bool held = g_hostingConnected;
+            if (held || R_SUCCEEDED(NxRemotePlayConnect()))
+            {
+                char out[64] = {};
+                std::snprintf(out, sizeof(out), "%s", effective.c_str());
+                NxRemotePlaySetServer(out);
+                if (!held)
+                    NxRemotePlayClose();
+            }
+            result = 1;
+            if (valid)
+                copy(custom, cfg.customServer);
+            std::snprintf(g_serverDisplay, sizeof(g_serverDisplay), "%s", effective.c_str());
+            // This app's own use of the server (the online mark, joining) follows it at once.
+            const auto colon = effective.rfind(':');
+            Network::Rendezvous::SetProbeServer(effective.substr(0, colon), (uint16_t)std::atoi(effective.c_str() + colon + 1));
+        }
+    }
+    if (result)
+        Linea(result > 0 ? L("Guardado.", "Saved.") : result == -1 ? L("Esa dirección no sirve. Por ejemplo: play.ejemplo.com o 203.0.113.5:7921", "That address isn't valid. For example: play.example.com or 203.0.113.5:7921") : L("No se pudo guardar en la SD.", "Could not save to the SD card."),
+              910, 602, 15, 592, result > 0 ? Verde : Rojo, 1);
+}
+void RenderSettings()
+{
+    using Update = Network::UpdateCheck::State;
+    static bool wasInPanel = false, exported = false, exportedOk = false;
+    static std::string exportText;
+    const Update update = Network::UpdateCheck::Current();
+    const std::string latest = Network::UpdateCheck::Latest();
+    CabeceraRed(L("AJUSTES", "SETTINGS"));
+
+    const std::string name = EffectiveViewerName();
+    const bool usual = strcasecmp(g_serverDisplay, SERVERCFG_BUILTIN_DEFAULT) == 0;
+    const struct
+    {
+        const char *title;
+        std::string detail;
+        const char *panel; // the control of the right side that A goes to
+    } subjects[] = {
+        {L("Tu nombre", "Your name"), name.empty() ? L("Sin nombre", "No name") : name, "tnombre"},
+        {L("Servidor", "Server"), usual ? L("El de siempre", "The usual one") : g_serverDisplay, "tservidor"},
+        {L("Parches del sistema", "System patches"), systemPatchFileCount > 0 ? L("Instalados", "Installed") : L("Sin instalar", "Not installed"), ""},
+        {L("Registros", "Logs"), L("Para pedir ayuda", "To ask for help"), "tregistro"},
+        {L("Más información", "More information"), update == Update::Available ? L("Hay una nueva: ", "New one: ") + latest : Network::UpdateCheck::FullVersion(), "tversion"},
+    };
+    // Up and down stay on their side; only left and right change sides.
+    const bool vertical = GImGui->NavMoveRequest && (GImGui->NavMoveDir == ImGuiDir_Up || GImGui->NavMoveDir == ImGuiDir_Down);
+    const bool lockRows = vertical && wasInPanel, lockPanel = vertical && !wasInPanel;
+    bool rowFocused = false;
+    ImGui::PushItemFlag(ImGuiItemFlags_NoNav, lockRows);
+    for (int i = 0; i < 5; ++i)
+    {
+        const float y = 92 + i * 108.f;
+        const std::string row = "fila" + std::to_string(i);
+        const Zona zone = Fila(row.c_str(), subjects[i].title, subjects[i].detail, 56, y, 520, 98, 430, Blanco, g_tema == i);
+        Flecha(550, y + 49, g_tema == i ? Lima : Gris);
+        if (zone.ring)
+        {
+            rowFocused = true;
+            if (wasInPanel && g_tema != i)
+            {
+                // Back from the right side: to the subject that was open, not to the nearest row.
+                PedirFoco = "fila" + std::to_string(g_tema);
+                g_focoVida = 2;
+            }
             else
-                g_favorites.push_back(fav);
-            SaveFavorites();
+                g_tema = i;
+        }
+        if (zone.pressed)
+        {
+            g_tema = i;
+            if (zone.ring)
+            {
+                PedirFoco = subjects[i].panel;
+                g_focoVida = 2;
+            }
         }
     }
+    ImGui::PopItemFlag();
+    wasInPanel = !rowFocused && Mando;
+    ImGui::PushItemFlag(ImGuiItemFlags_NoNav, lockPanel);
 
-    // Saved consoles: four rows in view. The rows keep their ImGui IDs by on-screen position, so when the
-    // controller presses past the last (or first) row the list shifts under a focus that stays put.
-    constexpr int savedRows = 4;
-    constexpr float rowHeight = 50.0f, rowGap = 6.0f, removeWidth = 50.0f;
-    static int savedFirst = 0;
-    static int focusedRow = -1, focusedColumn = 0;
-    static bool upHeld = false, downHeld = false;
-    static float dragCarry = 0.0f;
-    const int favoriteCount = (int)g_favorites.size();
-    savedFirst = std::max(0, std::min(savedFirst, favoriteCount - savedRows));
+    Ficha(596, 92, 628, 530, 1080, 200, 230);
+    if (g_tema == 0)
     {
-        const float leftY = g_gamepad.axes[GLFW_GAMEPAD_AXIS_LEFT_Y];
-        const bool up = g_gamepad.buttons[GLFW_GAMEPAD_BUTTON_DPAD_UP] || leftY < -0.5f;
-        const bool down = g_gamepad.buttons[GLFW_GAMEPAD_BUTTON_DPAD_DOWN] || leftY > 0.5f;
-        if (down && !downHeld && focusedRow == savedRows - 1 && savedFirst + savedRows < favoriteCount)
-            ++savedFirst;
-        if (up && !upHeld && focusedRow == 0 && savedFirst > 0)
-        {
-            --savedFirst;
-            ImGui::SetFocusID(ImGui::GetID(focusedColumn ? "savedremove0" : "savedrow0"), ImGui::GetCurrentWindow());
-        }
-        upHeld = up;
-        downHeld = down;
+        Titulo(L("TU NOMBRE", "YOUR NAME"), L("Así te ven en la otra Switch", "What the other Switch shows"), L("cuando entras a su sala.", "when you join its room."), "control_1", 1010, 130);
+        Campo("tcampo", name.empty() ? L("Sin nombre", "No name") : name, g_nickname.empty() ? L("Es el nombre de esta consola", "It's this console's name") : L("Lo elegiste tú", "You chose it"), 330, Celeste);
+        Linea(L("Si lo dejas vacío, usamos el nombre de tu consola.", "Leave it empty to use your console's name."), 630, 452, 16, 560, Gris);
+        if (Boton("tnombre", L("Cambiar nombre", "Change name"), 910, 552, 300))
+            EditNickname();
     }
-    const ImVec2 listMin = panelOrigin + ImVec2(savedX, listTop);
-    const ImVec2 listMax = listMin + ImVec2(savedWidth, savedRows * (rowHeight + rowGap) - rowGap);
-    // Touch: drag the list up or down a row at a time.
-    if (ImGui::IsMouseDown(0) && ImGui::IsMouseHoveringRect(listMin, listMax, false))
+    else if (g_tema == 1)
+        TemaServidor();
+    else if (g_tema == 2)
     {
-        dragCarry += ImGui::GetIO().MouseDelta.y;
-        while (dragCarry <= -(rowHeight + rowGap) && savedFirst + savedRows < favoriteCount)
+        Titulo(L("PARCHES", "PATCHES"), L("Dejan transmitir los juegos", "They let you stream games"), L("que normalmente no se pueden.", "that normally can't be."), "consola_sala", 930, 120);
+        Caja(614, 330, 592, 82, 16, Hex(0x050407, .62f), Hex(0xFFFFFF, .1f));
+        Letrero(systemPatchFileCount > 0 ? L("Están instalados", "They are installed") : L("No están instalados", "They are not installed"), 638, 360, 20, systemPatchFileCount > 0 ? Verde : Rojo);
+        Linea("/atmosphere/exefs_patches/am/", 638, 388, 16, 540, Celeste);
+        Parrafo(L("Vienen con OQB Remote Play y funcionan después de reiniciar. Con unos pocos juegos pueden dar error: para apagarlos, borra los archivos de esa carpeta.",
+                  "They come with OQB Remote Play and work after a restart. A few games may crash with them: to turn them off, delete the files in that folder."), 630, 452, 16, 560, Gris);
+    }
+    else if (g_tema == 3)
+    {
+        Titulo(L("REGISTROS", "LOGS"), L("Un archivo para que podamos", "One file that helps us"), L("ver qué falló.", "see what went wrong."), "control_libre", 1010, 130);
+        Caja(614, 330, 592, 82, 16, Hex(0x050407, .62f), Hex(0xFFFFFF, .1f));
+        Linea(!exported ? L("Se guarda en tu SD", "It's saved to your SD card") : exportedOk ? L("Listo, ya está en tu SD", "Done, it's on your SD card") : exportText, 638, 360, 20, 540, !exported ? Blanco : exportedOk ? Verde : Rojo);
+        Linea(LogExport::OutputPath, 638, 388, 16, 540, Celeste);
+        Parrafo(L("No lleva claves ni códigos de sala, pero sí direcciones de tu red: revísalo antes de publicarlo.",
+                  "It holds no passwords or room codes, but it does hold network addresses: look through it before posting it."), 630, 452, 16, 560, Gris);
+        if (Boton("tregistro", L("Crear archivo", "Create file"), 910, 552, 300))
         {
-            ++savedFirst;
-            dragCarry += rowHeight + rowGap;
-        }
-        while (dragCarry >= rowHeight + rowGap && savedFirst > 0)
-        {
-            --savedFirst;
-            dragCarry -= rowHeight + rowGap;
+            exportedOk = LogExport::Create(exportText);
+            exportText = Tr(exportText);
+            exported = true;
         }
     }
     else
-        dragCarry = 0.0f;
-
-    focusedRow = -1;
-    int removeIndex = -1;
-    if (favoriteCount == 0)
     {
-        ImGui::SetCursorPos({savedX + 4, listTop + 6});
-        ImFont *font = ImGui::GetFont();
-        const float savedScale = font->Scale;
-        font->Scale = 24.0f / 46.0f;
-        ImGui::PushTextWrapPos(savedX + savedWidth);
-        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(.60f, .66f, .78f, 1));
-        ImGui::TextWrapped("No saved consoles yet. Fill in the Session ID and Password, then press Save.");
-        ImGui::PopStyleColor();
-        ImGui::PopTextWrapPos();
-        font->Scale = savedScale;
+        const std::string line = update == Update::Available  ? L("Hay una versión nueva: ", "There's a new version: ") + latest
+                                 : update == Update::UpToDate ? L("Tienes la más nueva", "You have the newest one")
+                                 : update == Update::Failed   ? L("No pudimos revisar. Mira tu internet.", "Could not check. Look at your connection.")
+                                 : update == Update::Checking ? L("Buscando…", "Checking…")
+                                                              : L("Sin revisar", "Not checked");
+        Titulo(L("VERSIÓN", "VERSION"), "OQB Remote Play", Network::UpdateCheck::FullVersion().c_str(), "consola_sala", 930, 120);
+        Caja(614, 330, 592, 82, 16, Hex(0x050407, .62f), Hex(0xFFFFFF, .1f));
+        Linea(line, 638, 360, 20, 540, update == Update::Available ? Lima : update == Update::UpToDate ? Verde : update == Update::Failed ? Rojo : Blanco);
+        Linea(Network::UpdateCheck::ReleasesPage + std::strlen("https://"), 638, 388, 16, 540, Celeste);
+        Parrafo(L("Abre esa página en tu celular o computadora, baja la versión y copia sus archivos a la SD.",
+                  "Open that page on a phone or computer, download the version and copy its files to the SD card."), 630, 452, 16, 560, Gris);
+        if (Boton("tversion", L("Buscar ahora", "Check now"), 910, 552, 300) && update != Update::Checking)
+            Network::UpdateCheck::Start();
+        Linea(L("Basada en NX Remote Play, de ElectroTamp. Licencia GPL-2.0.", "Based on NX Remote Play, by ElectroTamp. GPL-2.0 license."), 910, 602, 15, 592, Gris, 1);
     }
-    for (int row = 0; row < savedRows && savedFirst + row < favoriteCount; ++row)
-    {
-        const Favorite &fav = g_favorites[savedFirst + row];
-        const float rowY = listTop + row * (rowHeight + rowGap);
-        char id[16];
-        std::snprintf(id, sizeof(id), "savedrow%d", row);
-        ImGui::SetCursorPos({savedX, rowY});
-        const bool pressed = ImGui::InvisibleButton(id, {savedWidth - removeWidth - 8.0f, rowHeight});
-        const bool rowSelected = ImGui::IsItemHovered() || ImGui::IsItemFocused();
-        if (ImGui::IsItemFocused())
-        {
-            focusedRow = row;
-            focusedColumn = 0;
-        }
-        const ImVec2 rowMin = ImGui::GetItemRectMin(), rowMax = ImGui::GetItemRectMax();
-        draw->AddRectFilled(rowMin, rowMax, rowSelected ? Color(.09f, .17f, .30f, .98f) : Color(.07f, .12f, .22f, .96f),
-                            14);
-        if (rowSelected)
-            draw->AddRect(rowMin, rowMax, Color(.42f, .76f, 1), 14, ImDrawCornerFlags_All, 2);
-        float nameSize = 30.0f;
-        const std::string shown = FitText(fav.name, rowMax.x - rowMin.x - 32.0f, 30.0f, 22.0f, nameSize);
-        const ImVec2 nameExtent = TextSize(shown.c_str(), nameSize, true);
-        Text(draw, rowMin + ImVec2(16, (rowHeight - nameExtent.y) / 2), nameSize, Color(1, 1, 1), shown.c_str(), true);
-        if (pressed)
-            join(fav.id, fav.password);
-
-        std::snprintf(id, sizeof(id), "savedremove%d", row);
-        ImGui::SetCursorPos({savedX + savedWidth - removeWidth, rowY});
-        if (ImGui::InvisibleButton(id, {removeWidth, rowHeight}))
-            removeIndex = savedFirst + row;
-        const bool removeSelected = ImGui::IsItemHovered() || ImGui::IsItemFocused();
-        if (ImGui::IsItemFocused())
-        {
-            focusedRow = row;
-            focusedColumn = 1;
-        }
-        const ImVec2 xMin = ImGui::GetItemRectMin(), xMax = ImGui::GetItemRectMax(), xc = (xMin + xMax) * 0.5f;
-        draw->AddRectFilled(xMin, xMax, removeSelected ? Color(.62f, .16f, .20f, 1) : Color(.30f, .09f, .12f, .9f), 14);
-        if (removeSelected)
-            draw->AddRect(xMin, xMax, Color(.42f, .76f, 1), 14, ImDrawCornerFlags_All, 2);
-        draw->AddLine(xc + ImVec2(-9, -9), xc + ImVec2(9, 9), Color(1, 1, 1), 3);
-        draw->AddLine(xc + ImVec2(-9, 9), xc + ImVec2(9, -9), Color(1, 1, 1), 3);
-    }
-    if (removeIndex >= 0)
-    {
-        g_favorites.erase(g_favorites.begin() + removeIndex);
-        SaveFavorites();
-    }
-    ImGui::SetCursorPos({contentX, std::max(buttonsBottom, listMax.y - panelOrigin.y)});
-
-    using Network::Rendezvous::State;
-    const State connectState = Network::Rendezvous::Connector::GetState();
-    if (connectState != State::Idle)
-    {
-        y = ImGui::GetCursorPosY() + 8.0f;
-        std::string message;
-        switch (connectState)
-        {
-        // The live step text (same wording as the Android app: "Requesting the console wake
-        // up...", "Waiting for the console to answer (attempt N)...", ...); full detail is in
-        // /config/nxremoteplay/nro_log.txt.
-        case State::Requesting:
-        case State::Paired:
-        case State::Handshaking: {
-            message = Network::Rendezvous::Connector::GetStatusText();
-            if (message.empty())
-                message = "Connecting...";
-            break;
-        }
-        // State::Connected is handled above (transitions straight to
-        // Page::ConnectorPlayback before this switch is ever reached) -
-        // no case needed here.
-        case State::Error:
-            message = Network::Rendezvous::Connector::GetErrorMessage();
-            break;
-        default:
-            break;
-        }
-        CenteredParagraph(draw, panelOrigin, contentX, y, fieldWidth, 32.0f,
-                          connectState == State::Error ? Color(.95f, .55f, .55f) : Color(.72f, .78f, .92f),
-                          message.c_str());
-    }
-    EndPanel();
-    Footer(false);
+    ImGui::PopItemFlag();
+    Pie(L("Elegir", "Select"));
 }
 
-// Playback fills the viewport once the connector reaches Connected.
-// Hold L+R+ZL+ZR to switch between local menu navigation and remote-controller input.
-// In passthrough mode B is forwarded instead of activating Back. Raw libnx Npad state
-// preserves the native button bits and stick axes; previews do not forward controller input.
+// ---- the other Switch's screen ----
 constexpr u64 PassthroughComboMask = HidNpadButton_L | HidNpadButton_R | HidNpadButton_ZL | HidNpadButton_ZR;
 constexpr double PassthroughComboHoldSeconds = 0.6;
 // HOME shortcut (, from the  proposal): hold - and + together to send HOME to the console.
@@ -1279,7 +1480,6 @@ static void RenderStreamMenu()
 {
     auto *draw = ImGui::GetWindowDrawList();
     ImGuiIO &io = ImGui::GetIO();
-    const ImVec2 origin = ImGui::GetWindowPos();
     const float W = (float)UI::WindowWidth, H = (float)UI::WindowHeight;
     const float S = StreamMenuCircle;
     const double now = ImGui::GetTime();
@@ -1332,100 +1532,74 @@ static void RenderStreamMenu()
     g_sm.alpha += (target - g_sm.alpha) * std::min(1.0f, io.DeltaTime * 8.0f);
     const float a = g_sm.alpha;
 
-    // Same look as the Android app's menu circle: dark disc, thin white ring, white three-line icon. Passthrough
-    // on keeps the green ring (the only state indicator on the circle).
+    // Passthrough on keeps the lime ring (the only state indicator on the circle).
     const ImVec2 c = cmin + ImVec2(S / 2, S / 2);
-    draw->AddCircleFilled(c, S / 2, Color(.078f, .102f, .157f, .85f * a), 64);
-    if (passthroughMode)
-        draw->AddCircle(c, S / 2, Color(.35f, .95f, .55f, a), 64, 4);
-    else
-        draw->AddCircle(c, S / 2, Color(1.f, 1.f, 1.f, .7f * a), 64, 2);
+    draw->AddCircleFilled(c, S / 2, Hex(0x08060B, .85f * a), 64);
+    draw->AddCircle(c, S / 2, passthroughMode ? Hex(0xD0FF00, a) : Hex(0xFFFFFF, .7f * a), 64, passthroughMode ? 4 : 2);
     for (int i = -1; i <= 1; i++)
-        draw->AddLine(c + ImVec2(-12, i * 7.2f), c + ImVec2(12, i * 7.2f), Color(1.f, 1.f, 1.f, a), 3);
+        draw->AddLine(c + ImVec2(-12, i * 7.2f), c + ImVec2(12, i * 7.2f), Hex(0xFFFFFF, a), 3);
 
     // ---- toast next to the circle (passthrough toggled by the combo, etc.)
     if (!g_streamMenuOpen && now < g_sm.toastUntil)
     {
-        const float fs = 26.0f;
-        const ImVec2 ts = TextSize(g_sm.toast.c_str(), fs, true);
-        float tx = c.x - ts.x / 2;
-        tx = std::max(origin.x + 18, std::min(origin.x + W - ts.x - 18, tx));
-        const float ty = (cmin.y - origin.y + S + 12 + ts.y + 12 <= H) ? cmin.y + S + 14 : cmin.y - 14 - ts.y;
-        draw->AddRectFilled(ImVec2(tx - 12, ty - 6), ImVec2(tx + ts.x + 12, ty + ts.y + 6), Color(0, 0, 0, .6f), 12);
-        Text(draw, ImVec2(tx, ty), fs, passthroughMode ? Color(.35f, .95f, .55f) : Color(1, 1, 1), g_sm.toast.c_str(),
-             true);
+        const float width = Ancho(g_sm.toast, 20) + 36, height = 44;
+        const float tx = std::max(18.f, std::min(W - width - 18, c.x - width / 2));
+        const float ty = cmin.y + S + 12 + height <= H ? cmin.y + S + 12 : cmin.y - 12 - height;
+        Caja(tx, ty, width, height, height / 2, Hex(0x08060B, .85f), Hex(0xFFFFFF, .2f));
+        Letrero(g_sm.toast, tx + width / 2, ty + height / 2, 20, passthroughMode ? Lima : Blanco, 1);
     }
 
     if (!g_streamMenuOpen)
         return;
 
-    // ---- the open menu
-    constexpr float RH = 58, PAD = 10, HINT_H = 98;
-    // Wide enough for the longest hint line, so none of them runs past the panel.
-    float PW = 360;
-    constexpr const char *hintCombo = "Hold L+R+ZL+ZR to turn the controller on/off";
-    constexpr const char *hintHome = "Hold - and + for HOME";
-    constexpr const char *hintOn = "On: your buttons control the console";
-    constexpr const char *hintOff = "Off: your buttons control this app";
-    for (const char *line : {hintCombo, hintHome, hintOn, hintOff})
-        PW = std::max(PW, TextSize(line, 22, true).x + 2 * PAD + 18);
+    // ---- the open menu, wide enough for its longest line
+    constexpr float RH = 58, PAD = 12;
+    const std::string hints[] = {passthroughMode ? L("Tus botones mueven la otra Switch", "Your buttons control the other Switch")
+                                                 : L("Tus botones no llegan a la otra Switch", "Your buttons don't reach the other Switch"),
+                                 L("L + R + ZL + ZR: encender o apagar el control", "L + R + ZL + ZR: turn the controller on or off"),
+                                 L("- y + a la vez: botón HOME", "- and + together: HOME button")};
+    float PW = 380;
+    for (const std::string &line : hints)
+        PW = std::max(PW, Ancho(line, 17) + 2 * PAD + 32);
     constexpr int rows = 3;
-    const float PH = PAD + rows * RH + HINT_H + PAD;
-    float px = cmin.x + S / 2 - PW / 2;
-    px = std::max(origin.x + 12, std::min(origin.x + W - PW - 12, px));
-    float py = (cmin.y - origin.y + S + 10 + PH <= H) ? cmin.y + S + 10 : cmin.y - 10 - PH;
-    py = std::max(origin.y + 10, py);
-    const ImVec2 pmin(px, py), pmax(px + PW, py + PH);
-    // Panel colours and corner radius as in the Android menu.
-    draw->AddRectFilled(pmin, pmax, Color(.071f, .102f, .2f, .95f), 16);
-    draw->AddRect(pmin, pmax, Color(.4f, .478f, .671f, .45f), 16, ImDrawCornerFlags_All, 1.5f);
+    const float PH = PAD + rows * RH + 102 + PAD;
+    const float px = std::max(12.f, std::min(W - PW - 12, c.x - PW / 2));
+    const float py = std::max(10.f, cmin.y + S + 10 + PH <= H ? cmin.y + S + 10 : cmin.y - 10 - PH);
+    Caja(px, py, PW, PH, 16, Hex(0x15121A, .96f), Hex(0xFFFFFF, .2f), 1.5f);
 
     // A tap anywhere else (not the panel, not the circle) just closes the menu.
-    if (ImGui::IsMouseClicked(0))
-    {
-        const ImVec2 m = io.MousePos;
-        const bool inPanel = m.x >= pmin.x && m.x <= pmax.x && m.y >= pmin.y && m.y <= pmax.y;
-        if (!inPanel && !hovered)
-            g_streamMenuOpen = false;
-    }
-
-    auto item = [&](int idx, const char *id, const char *label, bool green) -> bool {
-        ImGui::SetCursorScreenPos({px + PAD, py + PAD + idx * RH});
-        ImGui::PushItemFlag(ImGuiItemFlags_NoNav | ImGuiItemFlags_NoNavDefaultFocus, true);
-        const bool clicked = ImGui::InvisibleButton(id, {PW - 2 * PAD, RH - 6});
-        ImGui::PopItemFlag();
-        const ImVec2 imin = ImGui::GetItemRectMin(), imax = ImGui::GetItemRectMax();
-        if (ImGui::IsItemHovered())
-            draw->AddRectFilled(imin, imax, Color(1.f, 1.f, 1.f, .12f), 12);
-        const ImVec2 ts = TextSize(label, 30, true);
-        Text(draw, ImVec2(imin.x + 18, imin.y + ((imax.y - imin.y) - ts.y) / 2), 30,
-             green ? Color(.35f, .95f, .55f) : Color(1, 1, 1), label, true);
-        return clicked;
-    };
+    if (ImGui::IsMouseClicked(0) && !hovered && !ImGui::IsMouseHoveringRect({px, py}, {px + PW, py + PH}, false))
+        g_streamMenuOpen = false;
 
     int row = 0;
-    if (item(row++, "menuhome", "Home", false))
-    {
-        Network::Rendezvous::Connector::SendHomeTap();
-        g_streamMenuOpen = false;
-    }
-    if (item(row++, "menupass", passthroughMode ? "Controller: On" : "Controller: Off", passthroughMode))
-    {
-        SetPassthrough(!passthroughMode, "menu");
-        g_streamMenuOpen = false;
-    }
-    if (item(row++, "menuexit", "Exit", false))
-    {
-        g_streamMenuOpen = false;
-        Network::Rendezvous::Connector::Disconnect(); // the punched connection would otherwise stay up
-        currentPage = Page::Home;
-    }
+    const auto item = [&](const char *id, const char *label, ImU32 color) {
+        const float y = py + PAD + row++ * RH;
+        const Zona zone = Tocar(id, px + PAD, y, PW - 2 * PAD, RH - 6, false);
+        if (zone.hot)
+            Caja(px + PAD, y, PW - 2 * PAD, RH - 6, 12, Hex(0xFFFFFF, .10f));
+        Letrero(label, px + PAD + 16, y + (RH - 6) / 2, 21, color);
+        return zone.pressed;
+    };
+    const bool home = item("menuhome", L("Botón HOME", "HOME button"), Blanco);
+    const bool controller = item("menupass", L("Control", "Controller"), Blanco);
+    Interruptor(px + PW - PAD - 76, py + PAD + RH + 10, passthroughMode);
+    const bool leave = item("menuexit", L("Salir de la sala", "Leave the room"), Rojo);
+    const float line = py + PAD + rows * RH;
+    Caja(px + PAD + 4, line + 2, PW - 2 * PAD - 8, 1, 0, Hex(0xFFFFFF, .14f));
+    for (int i = 0; i < 3; ++i)
+        Letrero(hints[i], px + PAD + 16, line + 26 + i * 28, 17, i == 0 && passthroughMode ? Lima : Gris);
 
-    const float hy = py + PAD + rows * RH + 6;
-    Text(draw, ImVec2(px + PAD + 6, hy), 22, Color(.78f, .84f, .96f), hintCombo, true);
-    Text(draw, ImVec2(px + PAD + 6, hy + 56), 22, Color(.78f, .84f, .96f), hintHome, true);
-    Text(draw, ImVec2(px + PAD + 6, hy + 28), 22, passthroughMode ? Color(.35f, .95f, .55f) : Color(.78f, .84f, .96f),
-         passthroughMode ? hintOn : hintOff, true);
+    if (home)
+        Network::Rendezvous::Connector::SendHomeTap();
+    if (controller)
+        SetPassthrough(!passthroughMode, "menu");
+    if (leave)
+    {
+        Network::Rendezvous::Connector::Disconnect(); // the punched connection would otherwise stay up
+        Ir(Page::Connect, "entrar");
+    }
+    if (home || controller || leave)
+        g_streamMenuOpen = false;
 }
 
 static void SetPassthrough(bool on, const char *how)
@@ -1434,7 +1608,7 @@ static void SetPassthrough(bool on, const char *how)
     SaveControllerEnabled(on);
     Network::Rendezvous::Connector::SetControllerEnabled(on);
     Network::Rendezvous::Connector::Note(std::string(on ? "Controller ON (" : "Controller OFF (") + how + ")");
-    StreamMenuToast(on ? "Controller On" : "Controller Off", 2.0);
+    StreamMenuToast(on ? L("Control encendido", "Controller on") : L("Control apagado", "Controller off"), 2.0);
 }
 
 void RenderConnectorPlayback()
@@ -1466,7 +1640,7 @@ void RenderConnectorPlayback()
             passthroughMode = LoadControllerEnabled();
             Network::Rendezvous::Connector::SetControllerEnabled(passthroughMode);
             Network::Rendezvous::Connector::Note(passthroughMode ? "Controller ON (joined)" : "Controller OFF (joined)");
-            StreamMenuToast(passthroughMode ? "Controller On" : "Controller Off", 2.0);
+            StreamMenuToast(passthroughMode ? L("Control encendido", "Controller on") : L("Control apagado", "Controller off"), 2.0);
         }
 
         padUpdate(&pad);
@@ -1481,7 +1655,7 @@ void RenderConnectorPlayback()
             if (comboHeldSince < 0.0)
             {
                 Network::Rendezvous::Connector::Note("Controller combo detected - hold for the toggle");
-                StreamMenuToast("Keep holding to switch the controller...", 1.2);
+                StreamMenuToast(passthroughMode ? L("Mantén para apagar el control…", "Keep holding to turn the controller off…") : L("Mantén para encender el control…", "Keep holding to turn the controller on…"), 1.2);
             }
             if (comboHeldSince < 0.0)
                 comboHeldSince = now;
@@ -1550,7 +1724,7 @@ void RenderConnectorPlayback()
     }
 
     // No SetupMainWindow()/ImGui::End() here - scenes::Host() already opened
-    // the "Remote Link" window and calls End() once after this returns,
+    // the main window and calls End() once after this returns,
     // same as every other Render*() page function in this file.
 
     // No forced redirect back to Page::Connect on anything other than State::Connected: a connection
@@ -1576,10 +1750,16 @@ void RenderConnectorPlayback()
     }
     else
     {
-        ImGui::NewLine();
-        CenterText(connectorState == State::Connected ? "Connected. Waiting for the first video frame..."
-                   : connectorState == State::Error   ? Network::Rendezvous::Connector::GetErrorMessage()
-                                                      : std::string("Not connected."));
+        const bool waiting = connectorState == State::Connected;
+        if (waiting)
+            Girando(640, 300, 26);
+        Letrero(waiting ? L("YA CASI", "ALMOST THERE") : L("SE CORTÓ LA CONEXIÓN", "CONNECTION LOST"), 640, 380, 56, Blanco, 1, Letra::Titulo, 1);
+        Parrafo(waiting                         ? L("Esperando la imagen de la otra Switch.", "Waiting for the other Switch's picture.")
+                : connectorState == State::Error ? Tr(Network::Rendezvous::Connector::GetErrorMessage())
+                                                 : L("La otra Switch ya no está conectada.", "The other Switch is no longer connected."),
+                640, 426, 19, 760, Gris, 1);
+        if (!waiting)
+            Letrero(L("Toca el círculo o pulsa B para salir.", "Tap the circle or press B to leave."), 640, 500, 17, Celeste, 1);
     }
 
     // (: the bottom-right mode badge moved into the stream menu's hint lines / toast.)
@@ -1588,1482 +1768,6 @@ void RenderConnectorPlayback()
     // Exit, see RenderStreamMenu above). It is drawn after the video so the full-screen image can't paint over it,
     // and it stays on screen (semi-transparent) in passthrough mode, touch-only.
     RenderStreamMenu();
-}
-
-// Direct SD-card fallback for the hosting-enabled toggle, independent of any
-// live IPC connection to the sysmodule. Reads/writes the exact same file
-// (`/config/nxremoteplay/hosting_enabled.txt`) the sysmodule's own
-// the host persistence code use - same path,
-// same "absent/non-'0' = on" convention - so both sides always agree
-// regardless of which one last wrote it. This exists specifically so
-// turning hosting on/off from the NRO works even when NxRemotePlay/the sysmodule
-// isn't currently reachable (can't reach it -> can't send live IPC -> the
-// toggle would otherwise be either invisible or a no-op), per explicit user
-// direction: this is meant to be a simple persistent setting, not something
-// that only works while a live session happens to be up.
-const std::string HostingEnabledConfigPath = std::string(SDMC) + "/config/nxremoteplay/hosting_enabled.txt";
-
-bool ReadPersistedHostingEnabledFromSd()
-{
-    // fs::Exists() itself (std::filesystem::exists) is not exception-safe in
-    // its own right - wrapping it too, not just the OpenFile call below, so
-    // nothing in this path can ever throw out of the render loop.
-    try
-    {
-        if (!fs::Exists(HostingEnabledConfigPath))
-            return true;
-        auto bytes = fs::OpenFile(HostingEnabledConfigPath);
-        return bytes.empty() || bytes[0] != '0';
-    }
-    catch (...)
-    {
-        return true;
-    }
-}
-
-void WritePersistedHostingEnabledToSd(bool enabled)
-{
-    // A failed write here must never take the whole app down mid-frame - an
-    // uncaught exception from fs::WriteFile (or CreateDir) would propagate
-    // straight out of the ImGui render loop with nothing above it to catch
-    // it. Matches this project's own established philosophy for this exact
-    // file on the sysmodule side (host persistence: "failures
-    // are logged but not fatal, since a failed persist just means the next
-    // boot falls back to the last successfully-persisted value").
-    try
-    {
-        fs::CreateDir(SDMC "/config/nxremoteplay/");
-        fs::WriteFile(HostingEnabledConfigPath, {static_cast<u8>(enabled ? '1' : '0')});
-    }
-    catch (...)
-    {
-    }
-}
-
-void RenderHost()
-{
-    // Reads the sysmodule's own real, live Session ID/Password over local
-    // IPC (see NxRemotePlayGetHostingState in ipc.h) instead of the NRO doing its
-    // own independent REGISTER networking. The host owns the identity and is
-    // on by default, and keeps working after this screen/app closes. Polled
-    // over ONE session kept open for as long as this screen is up (see
-    // g_hostingConnected above) rather than a fresh connect+close every
-    // frame - closed by scenes::Host() the frame after this screen is left.
-    //
-    // The actual GetHostingState dispatch is throttled to 4Hz (every 250ms),
-    // not once per rendered frame (~30-60Hz) - polling every frame was still
-    // real IPC traffic even without reconnecting, and made this screen's own
-    // UDP debug log spam so heavy it drowned out the one-off events (button
-    // presses, state transitions) someone would actually be looking for.
-    // State visibly changing within ~5min (SessionHosting's own refresh
-    // interval) or ~100ms (a manual refresh/toggle) doesn't need faster
-    // polling than this to read as "live" to a human.
-    static HostingSnapshot cachedSnapshot = {};
-    static bool cachedIpcOk = false;
-    static double lastPollTime = -1000.0;
-    static int consecutiveFailures = 0;
-    // Fallback source of truth for "is hosting enabled" when there's no live
-    // IPC session to ask - read directly from the SD card (see
-    // ReadPersistedHostingEnabledFromSd above), so the toggle below still has
-    // a real answer to show/act on even when NxRemotePlay isn't reachable at all.
-    static bool cachedPersistedEnabled = true;
-    // Debounce for the toggle button specifically - see SetHostingEnabledEverywhere
-    // below for why this exists.
-    static double lastToggleActionTime = -1000.0;
-
-    if (!g_hostingConnected)
-    {
-        g_hostingConnected = R_SUCCEEDED(NxRemotePlayConnect());
-        consecutiveFailures = 0;
-    }
-
-    const double now = ImGui::GetTime();
-    if ((now - lastPollTime) >= 0.25)
-    {
-        lastPollTime = now;
-        if (g_hostingConnected)
-        {
-            HostingSnapshot freshSnapshot = {};
-            const bool pollOk = R_SUCCEEDED(NxRemotePlayGetHostingState(&freshSnapshot));
-            if (pollOk)
-            {
-                consecutiveFailures = 0;
-                cachedSnapshot = freshSnapshot;
-                cachedIpcOk = true;
-                g_footerRegState = (int)freshSnapshot.state;
-            }
-            else
-            {
-                // A single dropped/delayed reply shouldn't flash "NxRemotePlay isn't
-                // running" at the user or tear down a perfectly good session -
-                // keep showing the last known-good snapshot and just retry next
-                // poll. Only treat the session as actually dead (and reconnect)
-                // after two misses in a row (~500ms of real unavailability, not
-                // one transient blip).
-                ++consecutiveFailures;
-                if (consecutiveFailures >= 2)
-                {
-                    cachedIpcOk = false;
-                    g_footerRegState = -1;
-                    NxRemotePlayClose();
-                    g_hostingConnected = false;
-                }
-            }
-        }
-        if (!g_hostingConnected || !cachedIpcOk)
-            cachedPersistedEnabled = ReadPersistedHostingEnabledFromSd();
-    }
-    const HostingSnapshot &hostingSnapshot = cachedSnapshot;
-    const bool hostingIpcOk = g_hostingConnected && cachedIpcOk;
-    // Error still means the feature is turned ON (just currently failing to
-    // reach the rendezvous server) - only Disabled means the user turned it
-    // off. Without a live connection at all, fall back to the persisted SD
-    // read above instead of assuming "off" - this is what lets the toggle
-    // below still show and act on the right state when NxRemotePlay isn't
-    // reachable, not just while erroring against an unreachable rendezvous
-    // server specifically.
-    const bool hostingEnabled =
-        hostingIpcOk ? (hostingSnapshot.state != HostingState_Disabled) : cachedPersistedEnabled;
-
-    if (BackButton())
-        currentPage = Page::Home;
-    DrawNavigationBrand();
-    // Same shared width and centering as RenderConnect. Height is its own value,
-    // sized to THIS screen's own content + top/bottom padding, same idea as
-    // Connect's - see the comment there for how these constants are derived. Grown
-    // from the original 340 to fit the new "Turn Off/On Hosting" button added below
-    // Refresh. 460 (not the ~410 this screen's content actually measures at in the
-    // WebAssembly preview) is deliberately generous - a real hardware test reported
-    // this button clipped at a tighter value despite the WebAssembly preview showing
-    // it fitting cleanly, most likely from small font-metric differences between the
-    // WASM/FreeType text measurement and the Switch's own font rendering. Re-tighten
-    // only after hardware confirms this margin is comfortably more than needed.
-    // Derived exactly from the original, already-measured single-button Host
-    // panel (340 = 20px top + content + 20px bottom, per the comment history
-    // on Connect's identical convention) plus this round's own two additions:
-    // a 14px gap and one more 64px-tall button. 340 + 14 + 64 = 418. Not
-    // re-measured from scratch - the previous two attempts at this constant
-    // (400, then a guessed 460) were both wrong in different ways; this one is
-    // arithmetic on a proven baseline, not another guess.
-    // Status line under the buttons  - same idea as the Connect screen's: it only
-    // exists while there is something to say, and the panel grows to make room for it (a line drawn
-    // outside a fixed-height panel is clipped away). Priority: an automatic-renewal notice from the
-    // console (~30 s), then the standing "server unreachable" note when it is still showing an ID.
-    std::string statusLine;
-    ImU32 statusColor = Color(.72f, .78f, .92f);
-    if (hostingIpcOk && hostingSnapshot.notice[0] && hostingSnapshot.noticeAgeSec < 30)
-    {
-        statusLine = hostingSnapshot.notice;
-        statusColor = Color(.55f, .90f, .70f);
-    }
-    else if (hostingIpcOk && hostingSnapshot.state == HostingState_Error && hostingSnapshot.id[0])
-    {
-        statusLine = "Can't reach the server - this ID only works on your local network for now.";
-        statusColor = Color(.95f, .75f, .35f);
-    }
-    // The Viewers button is only offered while hosting is on and the sysmodule answers (like Refresh).
-    const float panelHeight = 418.0f + (statusLine.empty() ? 0.0f : 110.0f) + (hostingEnabled && hostingIpcOk ? 78.0f : 0.0f);
-    const float panelY = (UI::WindowHeight - panelHeight) / 2.0f;
-    DrawPanel({ScreenPanel::PosX, panelY}, {ScreenPanel::Width, panelHeight});
-
-    auto *draw = ImGui::GetWindowDrawList();
-    const ImVec2 panelOrigin = ImGui::GetWindowPos();
-    constexpr float contentX = ScreenPanel::ContentPadding, fieldWidth = ScreenPanel::ContentWidth;
-    constexpr float titleSize = 46.0f * 1.3f;
-
-    float y = contentX;
-    {
-        const char *title = "Your Switch is ready";
-        const ImVec2 titleTextSize = TextSize(title, titleSize, true);
-        Text(draw, panelOrigin + ImVec2(contentX + (fieldWidth - titleTextSize.x) / 2.0f, y), titleSize, Color(1, 1, 1),
-             title, true);
-        y += titleTextSize.y + 8.0f;
-    }
-
-    y += CenteredParagraph(draw, panelOrigin, contentX, y, fieldWidth, 32.0f, Color(.72f, .78f, .92f),
-                           "Share these details with the person you want to connect from.");
-
-    // Same column geometry as Connect's fields; the codes are read-only display text
-    // (not an input box) but sized like what would appear inside one (46px, the
-    // ambient body font) so the two screens read as visually consistent.
-    constexpr float labelSize = 28.0f, labelGap = 8.0f, columnGap = 24.0f, codeSize = 46.0f;
-    const float columnWidth = (fieldWidth - columnGap) / 2.0f;
-    const float column2X = contentX + columnWidth + columnGap;
-
-    y += 24.0f;
-    {
-        const ImVec2 label1Size = TextSize("SESSION ID", labelSize, true);
-        const ImVec2 label2Size = TextSize("PASSWORD", labelSize, true);
-        Text(draw, panelOrigin + ImVec2(contentX + (columnWidth - label1Size.x) / 2.0f, y), labelSize,
-             Color(.55f, .60f, .70f), "SESSION ID", true);
-        Text(draw, panelOrigin + ImVec2(column2X + (columnWidth - label2Size.x) / 2.0f, y), labelSize,
-             Color(.55f, .60f, .70f), "PASSWORD", true);
-        y += label1Size.y + labelGap;
-    }
-
-    {
-        // Error stays within the same one-line vertical budget the two codes
-        // normally use (a single centered line instead of two columns) so it
-        // never grows this screen's hand-measured fixed panel height.
-        // An ID is shown in every state that has one - including Error (server unreachable), where it
-        // still works for connections on the local network; only "no ID at all" falls to a message.
-        if (!hostingIpcOk || hostingSnapshot.state == HostingState_Disabled ||
-            (hostingSnapshot.state == HostingState_Error && !hostingSnapshot.id[0]))
-        {
-            std::string message =
-                !hostingIpcOk ? "NX-Remote-Play isn't running"
-                : hostingSnapshot.state == HostingState_Disabled
-                    ? "Hosting is turned off"
-                    : (hostingSnapshot.errorMessage[0] ? std::string(hostingSnapshot.errorMessage) : "Not hosting");
-            // The console's own error text can be long: shrink it (then cut it) to the panel width.
-            float messageSize = codeSize;
-            message = FitText(message, fieldWidth, codeSize, 24.0f, messageSize);
-            const ImVec2 msgSize = TextSize(message.c_str(), messageSize, true);
-            Text(draw, panelOrigin + ImVec2(contentX + (fieldWidth - msgSize.x) / 2.0f, y), messageSize,
-                 Color(.95f, .55f, .55f), message.c_str(), true);
-            y += msgSize.y;
-        }
-        else
-        {
-            // Explicitly falls back to "..." if Registered but the id/password
-            // bytes happen to be empty (a timing edge case around a toggle
-            // transition) instead of rendering a blank string - a real gap
-            // found by inspection, not yet confirmed as the cause of a
-            // reported blank-codes sighting, but a straightforward
-            // correctness fix regardless.
-            const std::string display1 = hostingSnapshot.id[0] ? hostingSnapshot.id : "...";
-            const std::string display2 = hostingSnapshot.password[0] ? hostingSnapshot.password : "...";
-
-            const ImVec2 code1Size = TextSize(display1.c_str(), codeSize, true);
-            const ImVec2 code2Size = TextSize(display2.c_str(), codeSize, true);
-            Text(draw, panelOrigin + ImVec2(contentX + (columnWidth - code1Size.x) / 2.0f, y), codeSize, Color(1, 1, 1),
-                 display1.c_str(), true);
-            Text(draw, panelOrigin + ImVec2(column2X + (columnWidth - code2Size.x) / 2.0f, y), codeSize, Color(1, 1, 1),
-                 display2.c_str(), true);
-            y += (code1Size.y > code2Size.y ? code1Size.y : code2Size.y);
-        }
-    }
-
-    y += 30.0f;
-    // The toggle below is ALWAYS shown and always actionable, live IPC or
-    // not - per explicit user direction, hosting on/off is a simple
-    // persistent setting, not something that only works while a live
-    // session to the sysmodule happens to be up (or while the rendezvous
-    // server happens to be reachable, which is a separate concern entirely -
-    // see hostingEnabled's own comment above). When there's a live
-    // connection the toggle still goes through the real IPC command first
-    // (so an already-running sysmodule picks it up immediately); otherwise
-    // it falls straight to the direct SD-card write, which is exactly what
-    // the sysmodule itself reads back on its own next boot/reconnect.
-    // Debounced: a hard 300ms cooldown between toggle actions, regardless of
-    // input source, without being perceptible as lag for a single deliberate
-    // press. Kept as cheap insurance even though the real bug this project
-    // chased for a while (Session Hosting toggle always sending enabled=true
-    // no matter which button was pressed) turned out to be unrelated - a
-    // sysmodule-side TLS/IPC payload corruption from LOG() calls, fixed in
-    // ipc\ipc.c's ParseRequestFromTLS. 's  entry
-    // for the full story if this code is ever touched again.
-    const auto SetHostingEnabledEverywhere = [&](bool enabled) {
-        if (now - lastToggleActionTime < 0.3)
-            return;
-        lastToggleActionTime = now;
-        if (hostingIpcOk && g_hostingConnected)
-            NxRemotePlaySetHostingEnabled(enabled);
-        else
-            WritePersistedHostingEnabledToSd(enabled);
-        cachedPersistedEnabled = enabled;
-    };
-
-    if (hostingEnabled)
-    {
-        if (hostingIpcOk)
-        {
-            // Refreshing the code needs a live session to actually ask for a
-            // new one - not shown at all without one, unlike the toggle below.
-            ImGui::SetCursorPos({contentX, y});
-            ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 32);
-            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(.08f, .43f, .96f, 1));
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(.19f, .28f, .43f, 1));
-            ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(.12f, .32f, .64f, 1));
-            const bool refreshPressed = ImGui::Button("Refresh ID and Password", {fieldWidth, 64});
-            const bool refreshSelected = ImGui::IsItemHovered() || ImGui::IsItemFocused();
-            const ImVec2 refreshPos = ImGui::GetItemRectMin(), refreshSize = ImGui::GetItemRectSize();
-            if (refreshSelected)
-                ImGui::GetWindowDrawList()->AddRect(refreshPos, refreshPos + refreshSize, Color(.42f, .76f, 1), 32,
-                                                    ImDrawCornerFlags_All, 2);
-            if (refreshPressed)
-                NxRemotePlayRequestNewCode();
-            ImGui::PopStyleColor(3);
-            ImGui::PopStyleVar();
-            y = ImGui::GetCursorPosY() + 14.0f;
-
-            // Who is connected, with a Kick button for each (its own screen).
-            ImGui::SetCursorPos({contentX, y});
-            ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 32);
-            ImGui::PushStyleColor(ImGuiCol_Button, Color(.04f, .12f, .23f, .72f));
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, Color(.19f, .28f, .43f, 1));
-            ImGui::PushStyleColor(ImGuiCol_ButtonActive, Color(.12f, .32f, .64f, 1));
-            const bool viewersPressed = ImGui::Button("Viewers", {fieldWidth, 64});
-            const bool viewersSelected = ImGui::IsItemHovered() || ImGui::IsItemFocused();
-            const ImVec2 viewersPos = ImGui::GetItemRectMin(), viewersSize = ImGui::GetItemRectSize();
-            if (viewersSelected)
-                ImGui::GetWindowDrawList()->AddRect(viewersPos, viewersPos + viewersSize, Color(.42f, .76f, 1), 32,
-                                                    ImDrawCornerFlags_All, 2);
-            if (viewersPressed)
-                currentPage = Page::Viewers;
-            ImGui::PopStyleColor(3);
-            ImGui::PopStyleVar();
-            y = ImGui::GetCursorPosY() + 14.0f;
-        }
-
-        // Muted "secondary" control (Footer's own pill-button colors, reused
-        // rather than inventing a new style) below the primary Refresh button -
-        // turns the sysmodule's always-on background feature off. Same 64px
-        // height as Refresh, not a smaller custom height - the ambient font
-        // this project loads is 46px (UI.cpp's FontSmallSize), so a button
-        // shorter than roughly that plus its own frame padding clips the label
-        // outright; 44 (this screen's first attempt) did exactly that.
-        ImGui::SetCursorPos({contentX, y});
-        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 32);
-        ImGui::PushStyleColor(ImGuiCol_Button, Color(.04f, .12f, .23f, .72f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, Color(.19f, .28f, .43f, 1));
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive, Color(.12f, .32f, .64f, 1));
-        const bool turnOffPressed = ImGui::Button("Turn Off Hosting", {fieldWidth, 64});
-        const bool turnOffSelected = ImGui::IsItemHovered() || ImGui::IsItemFocused();
-        const ImVec2 turnOffPos = ImGui::GetItemRectMin(), turnOffSize = ImGui::GetItemRectSize();
-        if (turnOffSelected)
-            ImGui::GetWindowDrawList()->AddRect(turnOffPos, turnOffPos + turnOffSize, Color(.42f, .76f, 1), 32,
-                                                ImDrawCornerFlags_All, 2);
-        if (turnOffPressed)
-            SetHostingEnabledEverywhere(false);
-        ImGui::PopStyleColor(3);
-        ImGui::PopStyleVar();
-    }
-    else
-    {
-        // Hosting is off (live-confirmed or, with no live session, per the
-        // persisted SD read) - one full-size primary button (same size/style
-        // Refresh normally occupies) to turn it back on.
-        ImGui::SetCursorPos({contentX, y});
-        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 32);
-        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(.08f, .43f, .96f, 1));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(.19f, .28f, .43f, 1));
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(.12f, .32f, .64f, 1));
-        const bool turnOnPressed = ImGui::Button("Turn On Hosting", {fieldWidth, 64});
-        const bool turnOnSelected = ImGui::IsItemHovered() || ImGui::IsItemFocused();
-        const ImVec2 turnOnPos = ImGui::GetItemRectMin(), turnOnSize = ImGui::GetItemRectSize();
-        if (turnOnSelected)
-            ImGui::GetWindowDrawList()->AddRect(turnOnPos, turnOnPos + turnOnSize, Color(.42f, .76f, 1), 32,
-                                                ImDrawCornerFlags_All, 2);
-        if (turnOnPressed)
-            SetHostingEnabledEverywhere(true);
-        ImGui::PopStyleColor(3);
-        ImGui::PopStyleVar();
-    }
-
-    if (!statusLine.empty())
-        CenteredParagraph(draw, panelOrigin, contentX, ImGui::GetCursorPosY() + 8.0f, fieldWidth, 30.0f, statusColor,
-                          statusLine.c_str());
-    EndPanel();
-    Footer(false);
-}
-
-// Shared server file: /config/nxremoteplay/server.txt is the ONE source of truth for the server that the
-// sysmodule AND this NRO use. The NRO is the only writer; the sysmodule re-reads the file every cycle and applies it,
-// and the NRO applies the same file to its own connections (RendezvousClient::LoadServerConfig). Parsing and
-// validation are the identical server_config.h in both programs (checked by Tools/Test-Compatibility.py).
-static bool LoadServerConfigFile(ServerConfig &cfg)
-{
-    ServerCfg_Defaults(&cfg);
-    try
-    {
-        const std::string path = std::string(SDMC) + SERVERCFG_PATH;
-        if (!fs::Exists(path))
-            return false;
-        auto bytes = fs::OpenFile(path);
-        std::string text(bytes.begin(), bytes.end());
-        return ServerCfg_Parse(text.c_str(), &cfg);
-    }
-    catch (...)
-    {
-        return false;
-    }
-}
-
-static bool SaveServerConfigFile(const ServerConfig &cfg)
-{
-    char buf[256];
-    const size_t n = ServerCfg_Format(&cfg, buf, sizeof(buf));
-    if (n == 0)
-        return false;
-    try
-    {
-        fs::CreateDir(SDMC "/config/nxremoteplay/");
-        fs::WriteFile(std::string(SDMC) + SERVERCFG_PATH, std::vector<u8>(buf, buf + n));
-        return true;
-    }
-    catch (...)
-    {
-        return false;
-    }
-}
-
-// Validates "host[:port]" (IP or DNS name, kept as typed, port optional -> 7921) into "host:port".
-static bool NormalizeServerText(const char *text, std::string &out)
-{
-    char o[SERVERCFG_TEXT_MAX];
-    if (!ServerCfg_Normalize(text, o, sizeof(o)))
-        return false;
-    out = o;
-    return true;
-}
-
-// Rendezvous server entry. Shows the server the sysmodule currently
-// registers with (read over IPC) in an editable field (system keyboard); Save sends it to the
-// sysmodule, which validates it (IPv4 host:port), persists it and re-registers there with the
-// same Session ID/Password. The phone app must be set to the same server in its own Settings.
-// Later this becomes a "Default | Custom" choice; for now it is just the custom box.
-void RenderServer()
-{
-    static char serverText[64] = "";
-    static char customText[64] = ""; // the user's own server, remembered while the toggle is ON
-    static bool useDefault = true;   // toggle: ON = default server, OFF = custom text
-    static bool loaded = false;
-    static bool ipcOk = false;
-    static int saveResult = 0; // 0 none, 1 saved, -1 rejected/failed
-    if (serverPageFresh)
-    {
-        loaded = false;
-        saveResult = 0;
-    }
-
-    if (!loaded)
-    {
-        loaded = true;
-        ipcOk = false;
-        // The shared file is the truth (what both programs apply); the sysmodule is only asked whether it is alive.
-        ServerConfig fileCfg;
-        const bool haveFile = LoadServerConfigFile(fileCfg);
-        useDefault = fileCfg.useDefault;
-        strncpy(customText, fileCfg.customServer, sizeof(customText) - 1);
-        customText[sizeof(customText) - 1] = 0;
-        strncpy(serverText, useDefault ? fileCfg.defaultServer : fileCfg.customServer, sizeof(serverText) - 1);
-        serverText[sizeof(serverText) - 1] = 0;
-        if (R_SUCCEEDED(NxRemotePlayConnect()))
-        {
-            char cur[64] = {};
-            ipcOk = R_SUCCEEDED(NxRemotePlayGetServer(cur));
-            if (ipcOk && !haveFile)
-            {
-                // No file yet (older install): start from whatever the sysmodule is using.
-                strncpy(serverText, cur, sizeof(serverText) - 1);
-                serverText[sizeof(serverText) - 1] = 0;
-                useDefault = strcasecmp(cur, SERVERCFG_BUILTIN_DEFAULT) == 0;
-                if (!useDefault)
-                {
-                    strncpy(customText, cur, sizeof(customText) - 1);
-                    customText[sizeof(customText) - 1] = 0;
-                }
-            }
-            NxRemotePlayClose();
-        }
-    }
-
-    if (BackButton())
-        currentPage = Page::Settings;
-    DrawNavigationBrand();
-    constexpr float panelHeight = 540.0f;
-    const float panelY = (UI::WindowHeight - panelHeight) / 2.0f;
-    DrawPanel({ScreenPanel::PosX, panelY}, {ScreenPanel::Width, panelHeight});
-
-    auto *draw = ImGui::GetWindowDrawList();
-    const ImVec2 panelOrigin = ImGui::GetWindowPos();
-    constexpr float contentX = ScreenPanel::ContentPadding, fieldWidth = ScreenPanel::ContentWidth;
-    constexpr float titleSize = 46.0f * 1.3f;
-
-    float y = contentX;
-    {
-        const char *title = "Rendezvous server";
-        const ImVec2 titleTextSize = TextSize(title, titleSize, true);
-        Text(draw, panelOrigin + ImVec2(contentX + (fieldWidth - titleTextSize.x) / 2.0f, y), titleSize, Color(1, 1, 1),
-             title, true);
-        y += titleTextSize.y + 8.0f;
-    }
-    y += CenteredParagraph(
-        draw, panelOrigin, contentX, y, fieldWidth, 32.0f, Color(.72f, .78f, .92f),
-        ipcOk
-            ? "Use the default server, or turn it off and enter your own: an IP address or a name, with an optional :port (7921 if none). Set the phone app to the same server."
-            : "NX-Remote-Play isn't running - the server can't be read or changed right now.");
-
-    y += 16.0f;
-    ImGui::SetCursorPos({contentX, y});
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 32);
-    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(.16f, .22f, .34f, 1));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(.19f, .28f, .43f, 1));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(.12f, .32f, .64f, 1));
-    const std::string toggleLabel = std::string("Use default server: ") + (useDefault ? "ON" : "OFF");
-    if (serverPageFresh)
-    {
-        ImGui::SetKeyboardFocusHere();
-        serverPageFresh = false;
-    }
-    const bool togglePressed = ImGui::Button(toggleLabel.c_str(), {fieldWidth, 66});
-    const bool toggleSelected = ImGui::IsItemHovered() || ImGui::IsItemFocused();
-    const ImVec2 togglePos = ImGui::GetItemRectMin(), toggleSize = ImGui::GetItemRectSize();
-    if (toggleSelected)
-        ImGui::GetWindowDrawList()->AddRect(togglePos, togglePos + toggleSize, Color(.42f, .76f, 1), 32,
-                                            ImDrawCornerFlags_All, 2);
-    ImGui::PopStyleColor(3);
-    ImGui::PopStyleVar();
-    if (togglePressed)
-    {
-        useDefault = !useDefault;
-        saveResult = 0;
-        ServerConfig toggleCfg;
-        LoadServerConfigFile(toggleCfg);
-        const char *shown = useDefault ? toggleCfg.defaultServer : customText;
-        strncpy(serverText, shown, sizeof(serverText) - 1);
-        serverText[sizeof(serverText) - 1] = 0;
-    }
-    y = ImGui::GetCursorPosY() + 16.0f;
-
-    if (useDefault)
-    {
-        ServerConfig showCfg;
-        LoadServerConfigFile(showCfg);
-        const ImVec2 sz = TextSize(showCfg.defaultServer, 34.0f, true);
-        Text(draw, panelOrigin + ImVec2(contentX + (fieldWidth - sz.x) / 2.0f, y), 34.0f, Color(.55f, .90f, .70f),
-             showCfg.defaultServer, true);
-        y += sz.y + 8.0f;
-    }
-    else
-    {
-        const ImVec2 labelSize = TextSize("SERVER (IP OR NAME[:PORT])", 28.0f, true);
-        Text(draw, panelOrigin + ImVec2(contentX + (fieldWidth - labelSize.x) / 2.0f, y), 28.0f,
-             Color(.55f, .60f, .70f), "SERVER (IP OR NAME[:PORT])", true);
-        y += labelSize.y + 8.0f;
-
-        ImGui::SetCursorPos({contentX, y});
-        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(20, 10));
-        ImGui::PushItemWidth(fieldWidth);
-        if (InputTextWithKeyboard("##server", serverText, sizeof(serverText), "Server (IP or name[:port])", false))
-        {
-            strncpy(customText, serverText, sizeof(customText) - 1);
-            customText[sizeof(customText) - 1] = 0;
-        }
-        ImGui::PopItemWidth();
-        ImGui::PopStyleVar();
-        y = ImGui::GetCursorPosY();
-    }
-
-    y += 30.0f;
-    ImGui::SetCursorPos({contentX, y});
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 32);
-    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(.08f, .43f, .96f, 1));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(.19f, .28f, .43f, 1));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(.12f, .32f, .64f, 1));
-    const bool savePressed = ImGui::Button("Save", {fieldWidth, 66});
-    const bool saveSelected = ImGui::IsItemHovered() || ImGui::IsItemFocused();
-    const ImVec2 savePos = ImGui::GetItemRectMin(), saveSize = ImGui::GetItemRectSize();
-    if (saveSelected)
-        ImGui::GetWindowDrawList()->AddRect(savePos, savePos + saveSize, Color(.42f, .76f, 1), 32,
-                                            ImDrawCornerFlags_All, 2);
-    if (savePressed)
-    {
-        saveResult = -1;
-        ServerConfig cfg;
-        LoadServerConfigFile(cfg); // keeps the file's "default=" line
-        std::string customNorm;
-        const bool customValid = NormalizeServerText(serverText, customNorm);
-        bool ok = true;
-        if (!useDefault)
-        {
-            ok = customValid;
-            if (ok)
-            {
-                strncpy(cfg.customServer, customNorm.c_str(), sizeof(cfg.customServer) - 1);
-                cfg.customServer[sizeof(cfg.customServer) - 1] = 0;
-            }
-        }
-        else
-        {
-            std::string remembered;
-            if (NormalizeServerText(customText, remembered))
-            {
-                strncpy(cfg.customServer, remembered.c_str(), sizeof(cfg.customServer) - 1);
-                cfg.customServer[sizeof(cfg.customServer) - 1] = 0;
-            }
-        }
-        if (ok)
-        {
-            cfg.useDefault = useDefault;
-            // 1) the shared file (the only place the choice is stored); 2) tell the running sysmodule to apply it
-            // right now (it would also notice the file by itself within one cycle).
-            const bool fileSaved = SaveServerConfigFile(cfg);
-            const std::string effective = ServerCfg_Effective(&cfg);
-            if (R_SUCCEEDED(NxRemotePlayConnect()))
-            {
-                char out[64] = {};
-                strncpy(out, effective.c_str(), sizeof(out) - 1);
-                NxRemotePlaySetServer(out);
-                NxRemotePlayClose();
-            }
-
-            if (fileSaved)
-            {
-                saveResult = 1;
-                strncpy(g_serverDisplay, effective.c_str(), sizeof(g_serverDisplay) - 1);
-                g_serverDisplay[sizeof(g_serverDisplay) - 1] = 0;
-                strncpy(serverText, (useDefault ? cfg.defaultServer : cfg.customServer), sizeof(serverText) - 1);
-                serverText[sizeof(serverText) - 1] = 0;
-                // The NRO's own server use (footer fallback probe, joining) follows the same file immediately.
-                const auto colon = effective.rfind(':');
-                Network::Rendezvous::SetProbeServer(effective.substr(0, colon),
-                                                    (uint16_t)std::atoi(effective.c_str() + colon + 1));
-                currentPage = Page::Settings;
-            }
-        }
-    }
-    ImGui::PopStyleColor(3);
-    ImGui::PopStyleVar();
-
-    if (saveResult != 0)
-    {
-        y = ImGui::GetCursorPosY() + 8.0f;
-        CenteredParagraph(
-            draw, panelOrigin, contentX, y, fieldWidth, 32.0f,
-            saveResult > 0 ? Color(.55f, .90f, .70f) : Color(.95f, .55f, .55f),
-            saveResult > 0
-                ? "Saved. Re-registering with the new server."
-                : "Not saved - enter an IP address or a name, with an optional :port, like play.example.com or 203.0.113.5:7921.");
-    }
-    EndPanel();
-    Footer(false);
-}
-
-// Export logs: one button writes LogExport::OutputPath on the SD card; the result stays on screen.
-bool g_exportDone = false, g_exportOk = false;
-std::string g_exportSummary;
-
-void OpenExportLogs()
-{
-    g_exportDone = false;
-    currentPage = Page::ExportLogs;
-}
-
-void RenderExportLogs()
-{
-    if (BackButton())
-        currentPage = Page::Settings;
-    DrawNavigationBrand();
-    constexpr float panelHeight = 533.0f;
-    constexpr float panelY = (UI::WindowHeight - panelHeight) / 2.0f;
-    DrawPanel({ScreenPanel::PosX, panelY}, {ScreenPanel::Width, panelHeight});
-    auto *draw = ImGui::GetWindowDrawList();
-    const ImVec2 origin = ImGui::GetWindowPos();
-    constexpr float contentX = ScreenPanel::ContentPadding, fieldWidth = ScreenPanel::ContentWidth;
-    constexpr float titleSize = 46.0f * 1.3f;
-
-    float y = contentX;
-    {
-        const ImVec2 titleTextSize = TextSize("Export logs", titleSize, true);
-        Text(draw, origin + ImVec2(contentX + (fieldWidth - titleTextSize.x) / 2.0f, y), titleSize, Color(1, 1, 1),
-             "Export logs", true);
-        y += titleTextSize.y + 20.0f;
-    }
-
-    ImGui::SetCursorPos({contentX, y});
-    {
-        ImFont *font = ImGui::GetFont();
-        const float savedScale = font->Scale;
-        font->Scale = 22.0f / 46.0f;
-        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + fieldWidth);
-        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(.78f, .82f, .92f, 1));
-        ImGui::TextWrapped("Collects this console's logs into one text file on the SD card. Send that file with a "
-                           "description of what went wrong. It holds no passwords or Session IDs; the developer and "
-                           "connection logs contain network addresses, so look through it before posting it publicly.");
-        ImGui::PopStyleColor();
-        ImGui::PopTextWrapPos();
-        y = ImGui::GetCursorPosY() + 24.0f;
-        font->Scale = savedScale;
-    }
-
-    {
-        const ImVec2 pathSize = TextSize(LogExport::OutputPath, 22, true);
-        Text(draw, origin + ImVec2(contentX, y), 22, Color(.82f, .85f, .90f, 1), LogExport::OutputPath, true);
-        y += pathSize.y + 16.0f;
-    }
-
-    if (g_exportDone)
-    {
-        const char *headline = g_exportOk ? "Saved to the SD card root." : "Export failed.";
-        const ImVec2 sz = TextSize(headline, 24, true);
-        Text(draw, origin + ImVec2(contentX, y), 24, g_exportOk ? Color(.3f, .85f, .3f, 1) : Color(.95f, .3f, .3f, 1),
-             headline, true);
-        y += sz.y + 8.0f;
-        const ImVec2 detail = TextSize(g_exportSummary.c_str(), 22, true);
-        Text(draw, origin + ImVec2(contentX, y), 22, Color(.82f, .85f, .90f, 1), g_exportSummary.c_str(), true);
-        y += detail.y + 16.0f;
-    }
-
-    {
-        ImFont *font = ImGui::GetFont();
-        const float savedScale = font->Scale;
-        font->Scale = 18.0f / 46.0f;
-        float rowX = contentX;
-        const char *labels[] = {"Create log file", "Go back"};
-        float rowHeight = 0.0f;
-        for (int i = 0; i < 2; ++i)
-        {
-            const ImVec2 textSz = ImGui::CalcTextSize(labels[i]);
-            const ImVec2 btnSz = textSz + ImVec2(24, 14);
-            ImGui::SetCursorPos({rowX, y});
-            if (ImGui::Button(labels[i], btnSz))
-            {
-                if (i == 0)
-                {
-                    g_exportOk = LogExport::Create(g_exportSummary);
-                    g_exportDone = true;
-                }
-                else
-                    currentPage = Page::Settings;
-            }
-            rowX += btnSz.x + 10.0f;
-            rowHeight = btnSz.y;
-        }
-        y += rowHeight;
-        font->Scale = savedScale;
-    }
-    EndPanel();
-    Footer(false);
-}
-
-// Updates: the latest check's result, the permanent releases link and a Check now button. The same page is the
-// once-per-start announcement when a newer release is found (it then returns to Home).
-bool g_updatesAnnounce = false, g_updatesAnnounced = false;
-
-void OpenUpdates(bool announce)
-{
-    g_updatesAnnounce = announce;
-    currentPage = Page::Updates;
-}
-
-void CloseUpdates()
-{
-    currentPage = g_updatesAnnounce ? Page::Home : Page::Settings;
-}
-
-void RenderUpdates()
-{
-    using Network::UpdateCheck::State;
-    if (BackButton())
-        CloseUpdates();
-    DrawNavigationBrand();
-    constexpr float panelHeight = 533.0f;
-    constexpr float panelY = (UI::WindowHeight - panelHeight) / 2.0f;
-    DrawPanel({ScreenPanel::PosX, panelY}, {ScreenPanel::Width, panelHeight});
-    auto *draw = ImGui::GetWindowDrawList();
-    const ImVec2 origin = ImGui::GetWindowPos();
-    constexpr float contentX = ScreenPanel::ContentPadding, fieldWidth = ScreenPanel::ContentWidth;
-    constexpr float titleSize = 46.0f * 1.3f;
-    const State state = Network::UpdateCheck::Current();
-
-    float y = contentX;
-    {
-        const char *title = g_updatesAnnounce ? "Update available" : "Updates";
-        const ImVec2 titleTextSize = TextSize(title, titleSize, true);
-        Text(draw, origin + ImVec2(contentX + (fieldWidth - titleTextSize.x) / 2.0f, y), titleSize, Color(1, 1, 1),
-             title, true);
-        y += titleTextSize.y + 24.0f;
-    }
-
-    const std::string installed = std::string("Installed version: ") + NXRP_APP_VERSION;
-    Text(draw, origin + ImVec2(contentX, y), 24, Color(.82f, .85f, .90f, 1), installed.c_str(), true);
-    y += TextSize(installed.c_str(), 24, true).y + 12.0f;
-
-    {
-        std::string line;
-        ImU32 color = Color(.82f, .85f, .90f, 1);
-        switch (state)
-        {
-        case State::Available:
-            line = "Version " + Network::UpdateCheck::Latest() + " is available.";
-            color = Color(.3f, .85f, .3f, 1);
-            break;
-        case State::UpToDate:
-            line = "This is the newest version.";
-            break;
-        case State::Failed:
-            line = "Could not reach GitHub to check for updates.";
-            color = Color(.95f, .3f, .3f, 1);
-            break;
-        default:
-            line = Network::UpdateCheck::StatusText();
-            break;
-        }
-        Text(draw, origin + ImVec2(contentX, y), 26, color, line.c_str(), true);
-        y += TextSize(line.c_str(), 26, true).y + 24.0f;
-    }
-
-    {
-        ImFont *font = ImGui::GetFont();
-        const float savedScale = font->Scale;
-        font->Scale = 22.0f / 46.0f;
-        ImGui::SetCursorPos({contentX, y});
-        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + fieldWidth);
-        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(.78f, .82f, .92f, 1));
-        ImGui::TextWrapped("Every version is on the releases page. Open it on a phone or computer to download an "
-                           "update, then copy its Switch SD Card Files to the SD card.");
-        ImGui::PopStyleColor();
-        ImGui::PopTextWrapPos();
-        y = ImGui::GetCursorPosY() + 16.0f;
-        font->Scale = savedScale;
-    }
-
-    Text(draw, origin + ImVec2(contentX, y), 24, Color(.42f, .76f, 1, 1), Network::UpdateCheck::ReleasesPage, true);
-    y += TextSize(Network::UpdateCheck::ReleasesPage, 24, true).y + 24.0f;
-
-    {
-        ImFont *font = ImGui::GetFont();
-        const float savedScale = font->Scale;
-        font->Scale = 18.0f / 46.0f;
-        float rowX = contentX;
-        const char *labels[] = {"Check now", g_updatesAnnounce ? "Later" : "Go back"};
-        for (int i = 0; i < 2; ++i)
-        {
-            const ImVec2 btnSz = ImGui::CalcTextSize(labels[i]) + ImVec2(24, 14);
-            ImGui::SetCursorPos({rowX, y});
-            if (ImGui::Button(labels[i], btnSz))
-            {
-                if (i == 1)
-                    CloseUpdates();
-                else if (state != State::Checking)
-                    Network::UpdateCheck::Start();
-            }
-            rowX += btnSz.x + 10.0f;
-        }
-        font->Scale = savedScale;
-    }
-    EndPanel();
-    Footer(false);
-}
-
-void RenderSettings()
-{
-    std::snprintf(g_updateDisplay, sizeof(g_updateDisplay), "%s", Network::UpdateCheck::StatusText());
-    const int activated = UpdateSettingsController();
-    if (activated == -1)
-    {
-        currentPage = Page::Home;
-        return;
-    }
-    if (activated == 0)
-    {
-        serverPageFresh = true;
-        currentPage = Page::Server;
-        return;
-    }
-    if (activated == 1)
-    {
-        EditNickname();
-        return;
-    }
-    if (activated == 2)
-    {
-        RefreshSystemPatchStatus();
-        currentPage = Page::SystemPatches;
-        return;
-    }
-    if (activated == 3)
-    {
-        OpenExportLogs();
-        return;
-    }
-    if (activated == 4)
-    {
-        OpenUpdates(false);
-        return;
-    }
-    if (BackButton())
-        currentPage = Page::Home;
-    DrawNavigationBrand();
-    // Vertically centered on the 720px canvas, matching Connect/Host's centering
-    // rather than pinned to the old fixed top inset.
-    constexpr float panelY = (UI::WindowHeight - ScreenPanel::Height) / 2.0f;
-    DrawPanel({ScreenPanel::PosX, panelY}, {ScreenPanel::Width, ScreenPanel::Height});
-    constexpr float contentX = ScreenPanel::ContentPadding, fieldWidth = ScreenPanel::ContentWidth;
-    constexpr float titleSize = 46.0f * 1.3f;
-    float listTop;
-    {
-        auto *draw = ImGui::GetWindowDrawList();
-        const ImVec2 origin = ImGui::GetWindowPos();
-        const ImVec2 titleTextSize = TextSize("Settings", titleSize, true);
-        Text(draw, origin + ImVec2(contentX + (fieldWidth - titleTextSize.x) / 2.0f, contentX), titleSize,
-             Color(1, 1, 1), "Settings", true);
-        listTop = contentX + titleTextSize.y + 24.0f;
-    }
-
-    constexpr float parentHeight = SettingsParentHeight, detailHeight = SettingsDetailHeight, rowWidth = fieldWidth;
-    const float contentHeight = SettingsLayoutHeight();
-    const float listHeight = ScreenPanel::ContentBottom - listTop;
-    ImGui::SetCursorPos({contentX, listTop});
-    ImGui::SetNextWindowContentSize({0, contentHeight});
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0));
-    ImGui::BeginChild("SettingsList", {rowWidth, listHeight}, false,
-                      ImGuiWindowFlags_AlwaysVerticalScrollbar | ImGuiWindowFlags_NoNavInputs);
-    if (settingsFocusDirty)
-    {
-        // Keeps the focused row centered in the visible list area - the same fraction
-        // of the visible height (171/378) as the original tuning.
-        float target = settingsFocus < 0 ? 0.0f : SettingsRowY(settingsFocus) - listHeight * (171.0f / 378.0f);
-        const float maxScroll = contentHeight - listHeight;
-        if (target < 0.0f)
-            target = 0.0f;
-        if (target > maxScroll && maxScroll > 0.0f)
-            target = maxScroll;
-        ImGui::SetWindowScrollY(ImGui::GetCurrentWindow(), target);
-        settingsFocusDirty = false;
-    }
-    float y = 0.0f;
-    int controlIndex = 0;
-    for (int g = 0; g < SettingsGroupCount; ++g)
-    {
-        const SettingGroup &group = SettingsGroups[g];
-        ImGui::SetCursorPos({0, y});
-        ImGui::Dummy({rowWidth, parentHeight});
-        const ImVec2 p = ImGui::GetItemRectMin();
-        auto *draw = ImGui::GetWindowDrawList();
-        draw->AddRectFilled(p, p + ImVec2(rowWidth, parentHeight), Color(.15f, .20f, .30f, .96f), 14);
-        draw->AddRect(p, p + ImVec2(rowWidth, parentHeight), Color(.38f, .46f, .58f, .35f), 14, ImDrawCornerFlags_All,
-                      1);
-        const ImVec2 nameSize = TextSize(group.name, SettingsGroupNameSize, true);
-        Text(draw, p + ImVec2(35.2f, (parentHeight - nameSize.y) / 2), SettingsGroupNameSize, Color(1, 1, 1),
-             group.name, true);
-        y += parentHeight + SettingsHeaderGap;
-        for (int option = 0; option < group.count; ++option)
-        {
-            const SettingItem &item = group.items[option];
-            ImGui::SetCursorPos({0, y});
-            ImGui::InvisibleButton(item.label, {rowWidth, detailHeight});
-            if (ImGui::IsItemClicked())
-            {
-                settingsControllerMode = false;
-                if (settingsFocus != controlIndex)
-                {
-                    settingsFocus = controlIndex;
-                    settingsFocusDirty = true;
-                }
-                if (&item == &SettingsActions[0])
-                {
-                    RefreshSystemPatchStatus();
-                    currentPage = Page::SystemPatches;
-                }
-                if (&item == &SettingsActions[1])
-                    OpenExportLogs();
-                if (&item == &SettingsAbout[0])
-                    OpenUpdates(false);
-                if (&item == &SettingsConnection[0])
-                {
-                    serverPageFresh = true;
-                    currentPage = Page::Server;
-                }
-                if (&item == &SettingsConnection[1])
-                    EditNickname();
-            }
-            const ImVec2 detailPos = ImGui::GetItemRectMin();
-            const bool selected = ImGui::IsItemHovered() || settingsFocus == controlIndex;
-            const ImVec2 detailSize(rowWidth, detailHeight);
-            draw->AddRectFilled(detailPos, detailPos + detailSize,
-                                selected ? Color(.09f, .17f, .30f, .98f) : Color(.07f, .12f, .22f, .96f), 9);
-            if (selected)
-                draw->AddRect(detailPos, detailPos + detailSize, Color(.42f, .76f, 1), 9, ImDrawCornerFlags_All, 2);
-            const ImVec2 detailLabelSize = TextSize(item.label, SettingsItemTextSize, true);
-            Text(draw, detailPos + ImVec2(28.8f, (detailHeight - detailLabelSize.y) / 2), SettingsItemTextSize,
-                 Color(.78f, .84f, .96f), item.label, true);
-            // A long value (server name, nickname) shrinks, then ends in "...", instead of running into the label.
-            float valueSize = SettingsItemTextSize;
-            const std::string value = FitText(item.value, detailSize.x - 2 * 28.8f - detailLabelSize.x - 32.0f,
-                                              SettingsItemTextSize, 24.0f, valueSize);
-            const ImVec2 detailValueSize = TextSize(value.c_str(), valueSize, true);
-            Text(draw,
-                 detailPos + ImVec2(detailSize.x - 28.8f - detailValueSize.x, (detailHeight - detailValueSize.y) / 2),
-                 valueSize, Color(.82f, .89f, 1), value.c_str(), true);
-            y += detailHeight + SettingsRowGap;
-            ++controlIndex;
-        }
-        y += SettingsGroupGap;
-    }
-    ImGui::SetCursorPos({0, y});
-    ImGui::Dummy({1, 1});
-    ImGui::EndChild();
-    ImGui::PopStyleColor();
-    EndPanel();
-    Footer(false);
-}
-
-void RenderSystemPatches()
-{
-    if (BackButton())
-        currentPage = Page::Settings;
-    DrawNavigationBrand();
-    // Own panel height, sized to this screen's own content (title + paragraph + status
-    // lines + buttons) rather than the Settings screen's shared height - this content
-    // isn't in a scrollable list, so it must fit outright.
-    constexpr float panelHeight = 533.0f;
-    constexpr float panelY = (UI::WindowHeight - panelHeight) / 2.0f;
-    DrawPanel({ScreenPanel::PosX, panelY}, {ScreenPanel::Width, panelHeight});
-    auto *draw = ImGui::GetWindowDrawList();
-    const ImVec2 origin = ImGui::GetWindowPos();
-    constexpr float contentX = ScreenPanel::ContentPadding, fieldWidth = ScreenPanel::ContentWidth;
-    constexpr float titleSize = 46.0f * 1.3f;
-
-    float y = contentX;
-    {
-        const ImVec2 titleTextSize = TextSize("System patches", titleSize, true);
-        Text(draw, origin + ImVec2(contentX + (fieldWidth - titleTextSize.x) / 2.0f, y), titleSize, Color(1, 1, 1),
-             "System patches", true);
-        y += titleTextSize.y + 20.0f;
-    }
-
-    ImGui::SetCursorPos({contentX, y});
-    {
-        ImFont *font = ImGui::GetFont();
-        const float savedScale = font->Scale;
-        font->Scale = 22.0f / 46.0f;
-        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + fieldWidth);
-        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(.78f, .82f, .92f, 1));
-        ImGui::TextWrapped("%s", SystemPatchesDescription);
-        ImGui::PopStyleColor();
-        ImGui::PopTextWrapPos();
-        y = ImGui::GetCursorPosY() + 24.0f;
-        font->Scale = savedScale;
-    }
-
-    {
-        const char *statusLabel = "Patches status:";
-        const ImVec2 labelSize = TextSize(statusLabel, 24, true);
-        Text(draw, origin + ImVec2(contentX, y), 24, Color(1, 1, 1), statusLabel, true);
-        if (systemPatchFileCount > 0)
-            Text(draw, origin + ImVec2(contentX + labelSize.x + 10.0f, y), 24, Color(.3f, .85f, .3f, 1), "installed",
-                 true);
-        else
-            Text(draw, origin + ImVec2(contentX + labelSize.x + 10.0f, y), 24, Color(.95f, .3f, .3f, 1),
-                 "not installed", true);
-        y += labelSize.y + 16.0f;
-    }
-
-    {
-        const ImVec2 pathSize = TextSize(SystemPatchesSdcardPath, 22, true);
-        Text(draw, origin + ImVec2(contentX, y), 22, Color(.82f, .85f, .90f, 1), SystemPatchesSdcardPath, true);
-        y += pathSize.y + 28.0f;
-    }
-
-    {
-        // Both buttons sit together in one small row at the bottom, instead
-        // of "Uninstall" floating up by the sdcard path - smaller and more compact,
-        // which is also most of why this screen no longer needs as tall a panel.
-        const char *labels[] = {"Go back"};
-        ImFont *font = ImGui::GetFont();
-        const float savedScale = font->Scale;
-        font->Scale = 18.0f / 46.0f;
-        float rowX = contentX;
-        for (int i = 0; i < 1; ++i)
-        {
-            const ImVec2 textSz = ImGui::CalcTextSize(labels[i]);
-            const ImVec2 btnSz = textSz + ImVec2(24, 14);
-            ImGui::SetCursorPos({rowX, y});
-            if (ImGui::Button(labels[i], btnSz))
-                currentPage = Page::Settings;
-            rowX += btnSz.x + 10.0f;
-            y += textSz.y + 14.0f;
-        }
-        font->Scale = savedScale;
-    }
-    EndPanel();
-    Footer(false);
-}
-// ---- Viewers: who is connected to this console, with a Kick button for each ----
-// The sysmodule lists them one slot per call (CMD_GET_VIEWER); Kick ends the session and keeps that address out for a minute.
-// A viewer shows under the name its app gave it, or "Viewer N" when it sent none.
-void FormatViewerTime(unsigned seconds, char *out, size_t size)
-{
-    if (seconds < 10)
-        snprintf(out, size, "just joined");
-    else if (seconds < 60)
-        snprintf(out, size, "%u seconds", seconds);
-    else if (seconds < 3600)
-        snprintf(out, size, "%u min", seconds / 60);
-    else
-        snprintf(out, size, "%u h %u min", seconds / 3600, seconds % 3600 / 60);
-}
-
-// While the NRO is the app in front, the console ignores every viewer's controller, touch and HOME input (all of
-// it; the console's own controls still work). Reported once a second; the console stops blocking 3 s after the
-// last report, so a closed or suspended NRO never leaves the block on. A console that does not know the command answers
-// ERR_IPC_UNKCMD and is not asked again this run.
-void ReportNroFront()
-{
-    static double lastReport = -1000.0;
-    static bool unsupported = false;
-    const double now = ImGui::GetTime();
-    if (unsupported || now - lastReport < 1.0 || appletGetFocusState() != AppletFocusState_InFocus)
-        return;
-    lastReport = now;
-    Result rc;
-    if (g_hostingConnected)
-        rc = NxRemotePlaySetNroFront(true);
-    else
-    {
-        rc = NxRemotePlayConnect();
-        if (R_FAILED(rc))
-            return; // NX-Remote-Play is not running: nobody to block
-        rc = NxRemotePlaySetNroFront(true);
-        NxRemotePlayClose();
-    }
-    if (R_FAILED(rc) && rc == ERR_IPC_UNKCMD)
-        unsupported = true;
-}
-
-void RenderViewers()
-{
-    static ViewerInfo cached[VIEWER_INFO_SLOTS] = {};
-    static bool listOk = false, unsupported = false, trustSupported = false;
-    static double lastPoll = -1000.0;
-    static double kickedAt[VIEWER_INFO_SLOTS] = {-1000.0, -1000.0, -1000.0};
-
-    // The same one session the Host screen uses; closed by scenes::Host() when this screen is left.
-    if (!g_hostingConnected)
-    {
-        g_hostingConnected = R_SUCCEEDED(NxRemotePlayConnect());
-        lastPoll = -1000.0;
-    }
-    const double now = ImGui::GetTime();
-    if (now - lastPoll >= 0.5)
-    {
-        lastPoll = now;
-        listOk = false;
-        if (g_hostingConnected)
-        {
-            ViewerInfo fresh[VIEWER_INFO_SLOTS] = {};
-            Result rc = 0;
-            for (int slot = 0; slot < VIEWER_INFO_SLOTS && R_SUCCEEDED(rc); ++slot)
-                rc = NxRemotePlayGetViewer(slot, &fresh[slot]);
-            unsupported = R_FAILED(rc) && rc == ERR_IPC_UNKCMD;
-            if (R_SUCCEEDED(rc))
-            {
-                memcpy(cached, fresh, sizeof(cached));
-                listOk = true;
-                TrustedInfo first;
-                trustSupported = R_SUCCEEDED(NxRemotePlayGetTrusted(0, &first)); // an older host answers ERR_IPC_UNKCMD
-            }
-            else if (!unsupported)
-            {
-                NxRemotePlayClose(); // reconnect on the next poll
-                g_hostingConnected = false;
-            }
-        }
-    }
-
-    if (BackButton())
-        currentPage = Page::Host;
-    DrawNavigationBrand();
-
-    constexpr float rowHeight = 88.0f, rowGap = 10.0f, kickWidth = 130.0f, kickHeight = 64.0f;
-    constexpr float controlsWidth = 210.0f, homeWidth = 170.0f, trustWidth = 170.0f, buttonGap = 12.0f;
-    constexpr float panelHeight = 540.0f;
-    constexpr float panelY = (UI::WindowHeight - panelHeight) / 2.0f;
-    DrawPanel({ScreenPanel::PosX, panelY}, {ScreenPanel::Width, panelHeight});
-    auto *draw = ImGui::GetWindowDrawList();
-    const ImVec2 origin = ImGui::GetWindowPos();
-    constexpr float contentX = ScreenPanel::ContentPadding, fieldWidth = ScreenPanel::ContentWidth;
-    constexpr float titleSize = 46.0f * 1.3f;
-
-    float y = contentX;
-    {
-        const ImVec2 titleTextSize = TextSize("Viewers", titleSize, true);
-        Text(draw, origin + ImVec2(contentX + (fieldWidth - titleTextSize.x) / 2.0f, y), titleSize, Color(1, 1, 1),
-             "Viewers", true);
-        y += titleTextSize.y + 20.0f;
-    }
-
-    int shown = 0;
-    if (listOk)
-    {
-        for (int slot = 0; slot < VIEWER_INFO_SLOTS; ++slot)
-        {
-            const ViewerInfo &viewer = cached[slot];
-            if (!viewer.present)
-                continue;
-            ++shown;
-            const ImVec2 rowMin = origin + ImVec2(contentX, y), rowMax = rowMin + ImVec2(fieldWidth, rowHeight);
-            draw->AddRectFilled(rowMin, rowMax, Color(.07f, .105f, .19f, .8f), 22);
-
-            // permissions need a host that understands them; an older one reports no flags and gets no toggles
-            const bool permissions = (viewer.flags & VIEWER_FLAG_SUPPORTED) != 0;
-            // a viewer that proved its device key can be trusted; a trusted one needs no Controls/HOME toggles
-            const bool canTrust = (viewer.flags & VIEWER_FLAG_HAS_KEY) != 0;
-            const bool trusted = (viewer.flags & VIEWER_FLAG_TRUSTED) != 0;
-            const bool showPermissions = permissions && !trusted;
-            const float buttonsWidth = kickWidth + (canTrust ? trustWidth + buttonGap : 0.0f) +
-                                       (showPermissions ? controlsWidth + homeWidth + buttonGap * 2.0f : 0.0f);
-            const float nameWidth = fieldWidth - buttonsWidth - 60.0f;
-            const std::string label = viewer.name[0] ? std::string(viewer.name) : "Viewer " + std::to_string(slot + 1);
-            float nameSize = 36.0f;
-            const std::string shownName = FitText(label, nameWidth, 36.0f, 24.0f, nameSize);
-            char duration[24];
-            FormatViewerTime(viewer.seconds, duration, sizeof(duration));
-            const std::string detail =
-                std::string(viewer.kind == ViewerInfoKind_Local ? "On your network" : "Over the internet") + "  -  " +
-                duration + (trusted ? "  -  Trusted device" : "");
-            Text(draw, rowMin + ImVec2(24, 10), nameSize, Color(1, 1, 1), shownName.c_str(), true);
-            Text(draw, rowMin + ImVec2(24, 54), 22, Color(.72f, .78f, .92f), detail.c_str(), true);
-
-            if (now - kickedAt[slot] < 4.0)
-            {
-                const ImVec2 sz = TextSize("Removing...", 26, true);
-                Text(draw, rowMin + ImVec2(fieldWidth - 24 - sz.x, (rowHeight - sz.y) / 2), 26, Color(.95f, .75f, .35f),
-                     "Removing...", true);
-            }
-            else
-            {
-                if (permissions || canTrust)
-                {
-                    // On = allowed (the default). Off is remembered by the console for this device (or name).
-                    const bool controlsOn = (viewer.flags & VIEWER_FLAG_NO_CONTROLS) == 0;
-                    const bool homeOn = (viewer.flags & VIEWER_FLAG_NO_HOME) == 0;
-                    const float buttonY = y + (rowHeight - kickHeight) / 2;
-                    float buttonX = contentX + fieldWidth - 12.0f - buttonsWidth;
-                    const auto toggle = [&](const char *id, const char *label, bool on, float width) {
-                        ImGui::SetCursorPos({buttonX, buttonY});
-                        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 32);
-                        const ImVec4 base = on ? ImVec4(.10f, .36f, .22f, 1) : ImVec4(.22f, .24f, .30f, 1);
-                        ImGui::PushStyleColor(ImGuiCol_Button, base);
-                        ImGui::PushStyleColor(ImGuiCol_ButtonHovered,
-                                              ImVec4(base.x + .08f, base.y + .08f, base.z + .08f, 1));
-                        ImGui::PushStyleColor(ImGuiCol_ButtonActive, base);
-                        ImGui::PushID(slot);
-                        const bool pressed = ImGui::Button((std::string(label) + "###" + id).c_str(), {width, kickHeight});
-                        ImGui::PopID();
-                        const bool selected = ImGui::IsItemHovered() || ImGui::IsItemFocused();
-                        const ImVec2 pos = ImGui::GetItemRectMin(), size = ImGui::GetItemRectSize();
-                        if (selected)
-                            draw->AddRect(pos, pos + size, Color(.42f, .76f, 1), 32, ImDrawCornerFlags_All, 2);
-                        ImGui::PopStyleColor(3);
-                        ImGui::PopStyleVar();
-                        buttonX += width + buttonGap;
-                        return pressed;
-                    };
-                    if (canTrust && toggle("trust", trusted ? "Trusted" : "Trust", trusted, trustWidth) &&
-                        R_SUCCEEDED(NxRemotePlaySetViewerTrusted(slot, !trusted)))
-                    {
-                        cached[slot].flags ^= VIEWER_FLAG_TRUSTED;
-                        lastPoll = now;
-                    }
-                    u32 flags = viewer.flags & (VIEWER_FLAG_NO_CONTROLS | VIEWER_FLAG_NO_HOME);
-                    bool changed = false;
-                    if (showPermissions &&
-                        toggle("controls", controlsOn ? "Controls On" : "Controls Off", controlsOn, controlsWidth))
-                    {
-                        flags ^= VIEWER_FLAG_NO_CONTROLS;
-                        changed = true;
-                    }
-                    if (showPermissions && toggle("home", homeOn ? "HOME On" : "HOME Off", homeOn, homeWidth))
-                    {
-                        flags ^= VIEWER_FLAG_NO_HOME;
-                        changed = true;
-                    }
-                    if (changed && R_SUCCEEDED(NxRemotePlaySetViewerPermissions(slot, flags)))
-                    {
-                        cached[slot].flags = (uint8_t)((cached[slot].flags & ~(VIEWER_FLAG_NO_CONTROLS | VIEWER_FLAG_NO_HOME)) | flags);
-                        lastPoll = now; // keep the new state on screen until the next regular read
-                    }
-                }
-                ImGui::SetCursorPos({contentX + fieldWidth - kickWidth - 12.0f, y + (rowHeight - kickHeight) / 2});
-                ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 32);
-                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(.45f, .10f, .13f, 1));
-                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(.62f, .16f, .20f, 1));
-                ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(.35f, .08f, .10f, 1));
-                ImGui::PushID(slot);
-                const bool kickPressed = ImGui::Button("Kick", {kickWidth, kickHeight});
-                ImGui::PopID();
-                const bool kickSelected = ImGui::IsItemHovered() || ImGui::IsItemFocused();
-                const ImVec2 kickPos = ImGui::GetItemRectMin(), kickSize = ImGui::GetItemRectSize();
-                if (kickSelected)
-                    draw->AddRect(kickPos, kickPos + kickSize, Color(.42f, .76f, 1), 32, ImDrawCornerFlags_All, 2);
-                ImGui::PopStyleColor(3);
-                ImGui::PopStyleVar();
-                if (kickPressed && R_SUCCEEDED(NxRemotePlayKickViewer(slot)))
-                {
-                    kickedAt[slot] = now;
-                    lastPoll = -1000.0;
-                }
-            }
-            y += rowHeight + rowGap;
-        }
-    }
-
-    const char *note = !g_hostingConnected && !unsupported ? "NX-Remote-Play isn't running"
-                       : unsupported                         ? "This version of NX-Remote-Play can't list viewers."
-                       : !listOk                             ? "Reading the viewers..."
-                       : shown == 0                          ? "Nobody is connected right now."
-                                                             : nullptr;
-    if (note)
-    {
-        const ImVec2 sz = TextSize(note, 32, true);
-        Text(draw, origin + ImVec2(contentX + (fieldWidth - sz.x) / 2.0f, y + 10.0f), 32, Color(.72f, .78f, .92f), note,
-             true);
-    }
-    else
-    {
-        // Short, so it never needs wrapping: what Kick does.
-        const char *rule = trustSupported
-                               ? "Trusted devices are never blocked. Controls and HOME are remembered for that device."
-                               : "Controls and HOME are remembered for that device. Kick keeps its address out for a minute.";
-        const ImVec2 sz = TextSize(rule, 22, true);
-        Text(draw, origin + ImVec2(contentX + (fieldWidth - sz.x) / 2.0f, panelHeight - contentX - sz.y), 22,
-             Color(.60f, .66f, .78f), rule, true);
-    }
-    if (trustSupported)
-    {
-        // The list of trusted devices, including ones that are not connected now (its own screen).
-        constexpr float listWidth = 320.0f;
-        ImGui::SetCursorPos({contentX + (fieldWidth - listWidth) / 2.0f, panelHeight - contentX - 22.0f - 14.0f - 64.0f});
-        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 32);
-        ImGui::PushStyleColor(ImGuiCol_Button, Color(.04f, .12f, .23f, .72f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, Color(.19f, .28f, .43f, 1));
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive, Color(.12f, .32f, .64f, 1));
-        const bool listPressed = ImGui::Button("Trusted devices", {listWidth, 64});
-        const ImVec2 listPos = ImGui::GetItemRectMin(), listSize = ImGui::GetItemRectSize();
-        if (ImGui::IsItemHovered() || ImGui::IsItemFocused())
-            draw->AddRect(listPos, listPos + listSize, Color(.42f, .76f, 1), 32, ImDrawCornerFlags_All, 2);
-        ImGui::PopStyleColor(3);
-        ImGui::PopStyleVar();
-        if (listPressed)
-            currentPage = Page::Trusted;
-    }
-    EndPanel();
-    Footer(false);
-}
-
-// Every trusted device the console remembers, connected or not, with Remove.
-void RenderTrusted()
-{
-    static TrustedInfo list[16] = {};
-    static int count = 0;
-    static bool listOk = false;
-    static double lastPoll = -1000.0;
-
-    if (!g_hostingConnected)
-    {
-        g_hostingConnected = R_SUCCEEDED(NxRemotePlayConnect());
-        lastPoll = -1000.0;
-    }
-    const double now = ImGui::GetTime();
-    if (now - lastPoll >= 1.0)
-    {
-        lastPoll = now;
-        listOk = false;
-        if (g_hostingConnected)
-        {
-            TrustedInfo fresh[16] = {};
-            int n = 0;
-            Result rc = 0;
-            for (; n < 16; ++n)
-            {
-                rc = NxRemotePlayGetTrusted(n, &fresh[n]);
-                if (R_FAILED(rc) || !fresh[n].present)
-                    break;
-            }
-            if (R_SUCCEEDED(rc))
-            {
-                memcpy(list, fresh, sizeof(list));
-                count = n;
-                listOk = true;
-            }
-        }
-    }
-
-    if (BackButton())
-        currentPage = Page::Viewers;
-    DrawNavigationBrand();
-
-    constexpr float rowHeight = 56.0f, rowGap = 6.0f, removeWidth = 160.0f, removeHeight = 46.0f;
-    constexpr float panelHeight = 540.0f;
-    constexpr float panelY = (UI::WindowHeight - panelHeight) / 2.0f;
-    DrawPanel({ScreenPanel::PosX, panelY}, {ScreenPanel::Width, panelHeight});
-    auto *draw = ImGui::GetWindowDrawList();
-    const ImVec2 origin = ImGui::GetWindowPos();
-    constexpr float contentX = ScreenPanel::ContentPadding, fieldWidth = ScreenPanel::ContentWidth;
-    constexpr float titleSize = 46.0f * 1.3f;
-
-    float y = contentX;
-    {
-        const ImVec2 titleTextSize = TextSize("Trusted devices", titleSize, true);
-        Text(draw, origin + ImVec2(contentX + (fieldWidth - titleTextSize.x) / 2.0f, y), titleSize, Color(1, 1, 1),
-             "Trusted devices", true);
-        y += titleTextSize.y + 16.0f;
-    }
-
-    const char *note = !g_hostingConnected ? "NX-Remote-Play isn't running"
-                       : !listOk           ? "Reading the list..."
-                       : count == 0        ? "No trusted devices. Trust a viewer on the Viewers screen."
-                                           : nullptr;
-    if (note)
-    {
-        const ImVec2 sz = TextSize(note, 32, true);
-        Text(draw, origin + ImVec2(contentX + (fieldWidth - sz.x) / 2.0f, y + 10.0f), 32, Color(.72f, .78f, .92f), note,
-             true);
-    }
-    else
-    {
-        // Scrolls when the list is longer than the panel; the D-pad moves through the Remove buttons.
-        const float listHeight = panelHeight - y - contentX - 40.0f;
-        ImGui::SetCursorPos({contentX, y});
-        ImGui::BeginChild("trustedList", {fieldWidth, listHeight}, false);
-        auto *listDraw = ImGui::GetWindowDrawList();
-        for (int i = 0; i < count; ++i)
-        {
-            const float rowY = i * (rowHeight + rowGap);
-            ImGui::SetCursorPos({0, rowY});
-            const ImVec2 rowMin = ImGui::GetCursorScreenPos(), rowMax = rowMin + ImVec2(fieldWidth - 16.0f, rowHeight);
-            listDraw->AddRectFilled(rowMin, rowMax, Color(.07f, .105f, .19f, .8f), 18);
-            const std::string label = list[i].name[0] ? std::string(list[i].name) : "Unnamed device";
-            float nameSize = 30.0f;
-            const std::string shown = FitText(label, fieldWidth - removeWidth - 260.0f, 30.0f, 22.0f, nameSize);
-            Text(listDraw, rowMin + ImVec2(20, (rowHeight - nameSize) / 2 - 2), nameSize, Color(1, 1, 1), shown.c_str(),
-                 true);
-            // the last digits of the key ID tell two devices with the same name apart
-            const std::string tail = std::string("key ...") + (list[i].key + 24);
-            const ImVec2 tailSize = TextSize(tail.c_str(), 22, true);
-            Text(listDraw, rowMin + ImVec2(fieldWidth - 16.0f - removeWidth - 36.0f - tailSize.x, (rowHeight - tailSize.y) / 2),
-                 22, Color(.60f, .66f, .78f), tail.c_str(), true);
-            ImGui::SetCursorPos({fieldWidth - 16.0f - removeWidth - 12.0f, rowY + (rowHeight - removeHeight) / 2});
-            ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 26);
-            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(.45f, .10f, .13f, 1));
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(.62f, .16f, .20f, 1));
-            ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(.35f, .08f, .10f, 1));
-            ImGui::PushID(i);
-            const bool removePressed = ImGui::Button("Remove", {removeWidth, removeHeight});
-            ImGui::PopID();
-            const ImVec2 pos = ImGui::GetItemRectMin(), size = ImGui::GetItemRectSize();
-            if (ImGui::IsItemHovered() || ImGui::IsItemFocused())
-            {
-                listDraw->AddRect(pos, pos + size, Color(.42f, .76f, 1), 26, ImDrawCornerFlags_All, 2);
-                ImGui::SetScrollHereY();
-            }
-            ImGui::PopStyleColor(3);
-            ImGui::PopStyleVar();
-            if (removePressed && R_SUCCEEDED(NxRemotePlayForgetTrusted(list[i].key)))
-                lastPoll = -1000.0;
-        }
-        ImGui::EndChild();
-        const char *rule = "A trusted device's controls and HOME always work, even while this app is open.";
-        const ImVec2 sz = TextSize(rule, 22, true);
-        Text(draw, origin + ImVec2(contentX + (fieldWidth - sz.x) / 2.0f, panelHeight - contentX - sz.y), 22,
-             Color(.60f, .66f, .78f), rule, true);
-    }
-    EndPanel();
-    Footer(false);
 }
 } // namespace
 
@@ -3115,15 +1819,23 @@ void scenes::InitHost()
     LoadNickname();
     LoadDeviceId();
     LoadFavorites();
-    hostThisSwitchIcon = Image::Img(ASSET("host_this_switch.png"));
-    connectJoyConIcon = Image::Img(ASSET("connect_joycon_wireless.png"));
-    appLogo = Image::Img(ASSET("app_logo.png"));
+    ReadLastJoinFromSd();
+    CargarImagenes();
+    Ir(Page::Home, "jugar");
 }
 
 void scenes::Host()
 {
     SetupMainWindow("Remote Link");
-    DrawBackground();
+    Caja(0, 0, UI::WindowWidth, UI::WindowHeight, 0, Fondo);
+    // The focus ring shows while a controller is used, not while a finger is.
+    if (ImGui::IsMouseDown(0))
+        Mando = false;
+    else if (!Mando && std::any_of(std::begin(ImGui::GetIO().NavInputs), std::end(ImGui::GetIO().NavInputs), [](float v) { return v > 0.5f; }))
+    {
+        Mando = true;
+        GImGui->NavDisableHighlight = false;
+    }
 
     // hoisted from RenderConnect/RenderConnectorPlayback's own
     // duplicate call sites (removed below) - Poll() drives the Rendezvous-
@@ -3137,33 +1849,10 @@ void scenes::Host()
     Network::Rendezvous::Connector::Poll();
     ReportNroFront();
 
-    // Closes RenderHost()'s held-open IPC session the frame after the user
-    // actually leaves the Host screen (one frame late is harmless - nothing
-    // else needs the local "nxremoteplay" service instantly). Checked before the
-    // switch below since currentPage may have just changed to Host itself
-    // this same frame (from a Home card press), which must NOT trigger a
-    // close.
-    static Page previousPage = Page::Home;
-    // Leaving the playback screen by any route (including the global B handler below) ends the
-    // punched connection.
-    if (previousPage == Page::ConnectorPlayback && currentPage != Page::ConnectorPlayback)
-    {
-        g_streamMenuOpen = false;
-        Network::Rendezvous::Connector::Disconnect();
-    }
-    const bool leftHostScreen = (previousPage == Page::Host && currentPage != Page::Host) ||
-                                ((previousPage == Page::Viewers || previousPage == Page::Trusted) &&
-                                 currentPage != Page::Viewers && currentPage != Page::Trusted);
-    if (leftHostScreen && g_hostingConnected)
-    {
-        NxRemotePlayClose();
-        g_hostingConnected = false;
-    }
-
     // The footer promises "B Back" on every non-Home screen, but nothing ever
     // read the Cancel input to honor it - wire it here rather than per-screen,
     // same edge-triggered pattern as Settings' own Activate/Back handling.
-    // SystemPatches returns to Settings (its own "Go back" target), everything else to Home.
+    // Each page goes back to the one that opened it (Volver).
     // Excludes ConnectorPlayback while passthroughMode is engaged (
     // bugfix, see passthroughMode's own comment above) - otherwise this handler
     // unconditionally exits the Playback screen on B before
@@ -3172,16 +1861,12 @@ void scenes::Host()
     static bool backHeld = false;
     const bool backPressed = ImGui::GetIO().NavInputs[ImGuiNavInput_Cancel] > 0.5f;
     const bool backSuppressed = (currentPage == Page::ConnectorPlayback) && (passthroughMode || g_streamMenuOpen);
-    if (backPressed && !backHeld && currentPage != Page::Home && !backSuppressed)
+    if (backPressed && !backHeld && !backSuppressed)
     {
-        if (currentPage == Page::Updates)
-            CloseUpdates();
-        else
-            currentPage = (currentPage == Page::SystemPatches || currentPage == Page::Server || currentPage == Page::ExportLogs)
-                              ? Page::Settings
-                          : currentPage == Page::Viewers ? Page::Host
-                          : currentPage == Page::Trusted ? Page::Viewers
-                                                         : Page::Home;
+        if (currentPage != Page::Home)
+            Volver();
+        else if (app::HasReturn())
+            app::RequestExit();
     }
     backHeld = backPressed;
     // + closes the app from any menu screen. It reads the same gamepad as A/B, so a trusted viewer driving
@@ -3193,14 +1878,31 @@ void scenes::Host()
     if (plusPressed && !plusHeld && currentPage != Page::ConnectorPlayback)
         app::RequestExit();
     plusHeld = plusPressed;
-    // A newer release is announced once per start, on the Home screen (never over a connection or a stream).
-    if (!g_updatesAnnounced && currentPage == Page::Home &&
-        Network::UpdateCheck::Current() == Network::UpdateCheck::State::Available)
+    // Closes RenderHost()'s held-open IPC session the frame after the user
+    // actually leaves the Host screen (one frame late is harmless - nothing
+    // else needs the local "nxremoteplay" service instantly). Checked before the
+    // switch below since currentPage may have just changed to Host itself
+    // this same frame (from a Home card press), which must NOT trigger a
+    // close.
+    static Page previousPage = Page::Home;
+    // Leaving the playback screen by any route (including the B handler above) ends the
+    // punched connection.
+    if (previousPage == Page::ConnectorPlayback && currentPage != Page::ConnectorPlayback)
     {
-        g_updatesAnnounced = true;
-        OpenUpdates(true);
+        g_streamMenuOpen = false;
+        Network::Rendezvous::Connector::Disconnect();
     }
-    switch (currentPage)
+    const auto aboutRoom = [](Page page) { return page == Page::Host || page == Page::Viewers || page == Page::Trusted; };
+    if (aboutRoom(previousPage) && !aboutRoom(currentPage) && g_hostingConnected)
+    {
+        NxRemotePlayClose();
+        g_hostingConnected = false;
+    }
+    if (currentPage != Page::ConnectorPlayback)
+        SondearSala(aboutRoom(currentPage));
+
+    const Page page = currentPage;
+    switch (page)
     {
     case Page::Home:
         RenderHome();
@@ -3214,28 +1916,19 @@ void scenes::Host()
     case Page::Settings:
         RenderSettings();
         break;
-    case Page::SystemPatches:
-        RenderSystemPatches();
-        break;
-    case Page::ConnectorPlayback:
-        RenderConnectorPlayback();
-        break;
-    case Page::Server:
-        RenderServer();
-        break;
-    case Page::ExportLogs:
-        RenderExportLogs();
-        break;
-    case Page::Updates:
-        RenderUpdates();
-        break;
     case Page::Viewers:
         RenderViewers();
         break;
     case Page::Trusted:
         RenderTrusted();
         break;
+    case Page::ConnectorPlayback:
+        RenderConnectorPlayback();
+        break;
     }
-    previousPage = currentPage;
+    // A focus asked for a control that is not on the page is forgotten.
+    if (!PedirFoco.empty() && --g_focoVida < 0)
+        PedirFoco.clear();
+    previousPage = page;
     ImGui::End();
 }

@@ -29,6 +29,54 @@ internal sealed class PunchSource(string server, int port, string id, string pas
     readonly SemaphoreSlim writes = new(1);
     byte[]? connTicket; // 6-byte connection ticket from PUNCHJOIN2, sent in the handshake request's Reserved bytes
     public string Route { get; private set; } = "";
+    // The console itself answered on this network at this address: it may give this computer's guests places of their own (Bridge/OwnPlaces.cs).
+    internal IPAddress? Console { get; private set; }
+
+    // Joins as a guest's place that only has a controller: the console sends no picture and spends no thread on it (host modes/Viewers.h).
+    // IOException: it has none left, or its module does not know them. UnauthorizedAccessException: its owner took this guest out.
+    internal async Task ConnectPlace(string name, IPAddress console)
+    {
+        ValidateCredentials(id, password);
+        try
+        {
+            client = await OpenLan(await AskPlace(console));
+            await Authenticate(client.GetStream(), password, Cancellation);
+            hostTakesName = hostTakesPadRelease = true;
+            await Rename(name);
+        }
+        catch { Dispose(); throw; }
+    }
+
+    async Task<IPEndPoint> AskPlace(IPAddress console)
+    {
+        using var udp = new UdpClient(AddressFamily.InterNetwork);
+        IgnoreUdpUnreachable(udp);
+        // One question at a time: the console keeps a place for every one it gets.
+        for (int round = 0; round < 3; round++)
+        {
+            await udp.SendAsync(Encoding.ASCII.GetBytes($"NXLAN1 CONTROL {id}\n"), new IPEndPoint(console, 9913), Cancellation);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
+            timeout.CancelAfter(1000);
+            try
+            {
+                while (true)
+                {
+                    UdpReceiveResult packet;
+                    try { packet = await udp.ReceiveAsync(timeout.Token); }
+                    catch (SocketException) { continue; }
+                    string reply = Encoding.ASCII.GetString(packet.Buffer).Trim(), prefix = $"NXLAN1 HERE {id} ";
+                    if (reply == $"NXLAN1 BUSY {id}") throw new IOException("The Switch has no free place.");
+                    if (packet.RemoteEndPoint.Address.Equals(console) && reply.StartsWith(prefix) && int.TryParse(reply[prefix.Length..], out var port) && port is > 0 and <= 65535)
+                        return new IPEndPoint(console, port);
+                }
+            }
+            catch (OperationCanceledException) when (!Cancellation.IsCancellationRequested) { }
+        }
+        throw new IOException("The Switch does not give places to guests.");
+    }
+
+    // Returns when the console ends this place; nothing else ever arrives on it.
+    internal async Task PlaceEnds() { try { while (await Stream.ReadAsync(new byte[64], Cancellation) > 0) { } } catch (IOException) { } }
 
     // UDP media (UDPM) is the primary transport: video and audio arrive as UDPM frames on one socket and TCP only carries
     // input and the console's liveness. A console that does not offer UDP (or a failed bind) keeps the TCP media path.
@@ -64,9 +112,31 @@ internal sealed class PunchSource(string server, int port, string id, string pas
 
     public override Task Connect() => ConnectNative();
 
+    // The way in without a server (Directo/): the tunnel's video end on this computer, when this session came through it.
+    IPEndPoint? directVideo;
+    IOException? directFailure;
+    // Waits for the other computer's answer to the code and connects to it. False = nobody answered, or no direct way exists.
+    async Task<bool> EnterDirect(Directo.DirectoInvitado directo, int wait)
+    {
+        if (directFailure is not null) return false;
+        try { await directo.Respuesta.WaitAsync(TimeSpan.FromMilliseconds(wait), Cancellation); }
+        catch (IOException) { throw; }   // the host has no place left
+        catch (Exception) when (!Cancellation.IsCancellationRequested) { return false; }
+        ReportMessage("Connecting to the Switch...");
+        try
+        {
+            var c = await directo.Conecta(Cancellation);
+            client = c.Socket; directVideo = c.Video; Route = c.EnCasa ? "Local network" : "Internet";
+            return true;
+        }
+        catch (IOException ex) { directFailure = ex; return false; }
+    }
+
     internal async Task ConnectNative(bool discoverLan = true)
     {
         ValidateCredentials(id, password);
+        // Knocks through the public networks while the local one is searched, so it adds little to the wait.
+        await using var directo = discoverLan && Program.Options.DirectConnection ? new Directo.DirectoInvitado(id, password, Program.Options.DirectNetworks, Cancellation) : null;
         try
         {
             ReportMessage("Looking for the Switch on this network...");
@@ -75,10 +145,30 @@ internal sealed class PunchSource(string server, int port, string id, string pas
             {
                 client = await OpenLan(endpoint);
                 await Authenticate(client.GetStream(), password, Cancellation);
-                Route = "Local network";
+                Route = "Local network"; Console = endpoint.Address;
             }
-            else
+            else if (directo is null || !await EnterDirect(directo, 3500))
             {
+                // Nobody answered the code directly (a console on its own, or an older app): the server introduces them, as before.
+                try { await ConnectThroughServer(); }
+                catch (Exception ex) when (directo is not null && !Cancellation.IsCancellationRequested && ex is IOException or SocketException or OperationCanceledException)
+                {
+                    client?.Dispose(); client = null;
+                    // The server knows of no room with this code: a direct answer is still possible, but not worth a long wait.
+                    bool known = ex is IOException;
+                    if (!await EnterDirect(directo, known ? 5000 : 12000))
+                        throw directFailure ?? (known ? ex : new IOException("Nobody answered that ID and password."));
+                }
+            }
+            await DoHandshake(StreamKind.Both);
+            await SendNickname();
+            StartUdp();
+        }
+        catch { Dispose(); throw; }
+    }
+
+    async Task ConnectThroughServer()
+    {
                 ReportMessage("Waking the Switch...");
                 using (var udp = new UdpClient())
                 {
@@ -135,12 +225,6 @@ internal sealed class PunchSource(string server, int port, string id, string pas
                 ReportMessage("Connecting to the Switch...");
                 client = await Open(peer.Address.ToString(), peer.Port, 15000, localPort);
                 Route = "Internet";
-            }
-            await DoHandshake(StreamKind.Both);
-            await SendNickname();
-            StartUdp();
-        }
-        catch { Dispose(); throw; }
     }
 
     // The first time a Mac app talks to a device at home, macOS asks for permission and refuses the connection at once ("No route to
@@ -160,7 +244,7 @@ internal sealed class PunchSource(string server, int port, string id, string pas
         }
     }
     internal const string LanPermission = "If macOS asks for access to your local network, allow it.";
-    internal const string LanBlocked = "macOS is blocking the connection to the Switch. Allow NX Remote Play in System Settings, Privacy & Security, Local Network.";
+    internal const string LanBlocked = "macOS is blocking the connection to the Switch. Allow OQB Remote Play in System Settings, Privacy & Security, Local Network.";
 
     async Task<TcpClient> Open(string host, int targetPort, int timeout, int localPort = 0)
     {
@@ -266,6 +350,7 @@ internal sealed class PunchSource(string server, int port, string id, string pas
     internal static async Task Authenticate(Stream stream, string password, CancellationToken token)
     {
         string challenge = await ReadLine(stream, token);
+        if (challenge == "NXLAN1 DENIED") throw new UnauthorizedAccessException("The Switch turned this guest away.");
         const string prefix = "NXLAN1 CHALLENGE ";
         if (!challenge.StartsWith(prefix) || challenge.Length != prefix.Length + 16 ||
             !System.Linq.Enumerable.All(challenge[prefix.Length..], char.IsAsciiHexDigit))
@@ -331,7 +416,7 @@ internal sealed class PunchSource(string server, int port, string id, string pas
     IPEndPoint? rendezvousEndpoint;
     async Task<IPEndPoint?> ResolveRendezvous()
     {
-        if (string.IsNullOrWhiteSpace(server) || port is <= 0 or > 65535) return null;
+        if (directVideo is not null || string.IsNullOrWhiteSpace(server) || port is <= 0 or > 65535) return null;
         try
         {
             var addresses = await Dns.GetHostAddressesAsync(server, AddressFamily.InterNetwork, Cancellation);
@@ -346,6 +431,14 @@ internal sealed class PunchSource(string server, int port, string id, string pas
     {
         if (hostTakesName) await SendInput(ViewerName.Packet(ViewerName.Local()));
         if (hostKeyChallenge is { } challenge && DeviceKey.Packet(challenge) is { } key) await SendInput(key);
+    }
+
+    // Changes the name this computer has in the console's room while it plays. False when the console does not list names.
+    internal async Task<bool> Rename(string name)
+    {
+        if (!hostTakesName || client is null) return false;
+        await SendInput(ViewerName.Packet(name));
+        return true;
     }
 
     // Called once the handshake is done: starts the UDP receiver when the console offered one.
@@ -365,11 +458,12 @@ internal sealed class PunchSource(string server, int port, string id, string pas
         byte[]? natKey = BinaryPrimitives.ReadUInt32LittleEndian(response.AsSpan(32)) == UdpmClientChannel.NatMagic ? response[16..32] : null;
         var queue = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(512) { FullMode = BoundedChannelFullMode.DropWrite, SingleReader = true });
         udpQueue = queue;
-        udp = new UdpmClientChannel(console.Address, udpPort, token, natKey, rendezvousEndpoint,
+        udp = new UdpmClientChannel(directVideo?.Address ?? console.Address, directVideo?.Port ?? udpPort, token, natKey, rendezvousEndpoint,
             wire => { if (!queue.Writer.TryWrite(wire)) Program.DebugLog("UDPM media: receive queue full, packet dropped"); },
             wire => { if (!queue.Writer.TryWrite(wire)) Program.DebugLog("UDPM media: receive queue full, audio dropped"); },
             why => queue.Writer.TryComplete(new IOException(why)),
             message => Program.DebugLog(message)).Start();
+        NxRemotePlay.Client.Bridge.KeyframeRequests.Attach(this, () => { udp?.RequestKeyframe(); return Task.CompletedTask; });
         // The TCP connection only has to stay open; media records that arrive on it are ignored. Its end ends the session.
         _ = Task.Run(async () =>
         {
@@ -419,5 +513,5 @@ internal sealed class PunchSource(string server, int port, string id, string pas
     }
     public override Task Flush() => throw new IOException("The connection to the Switch ended.");
     public override Task StopStreaming() { Dispose(); return Task.CompletedTask; }
-    public override void Dispose() { udp?.Dispose(); udp = null; udpQueue?.Writer.TryComplete(); client?.Dispose(); client = null; }
+    public override void Dispose() { NxRemotePlay.Client.Bridge.KeyframeRequests.Detach(this); udp?.Dispose(); udp = null; udpQueue?.Writer.TryComplete(); client?.Dispose(); client = null; }
 }

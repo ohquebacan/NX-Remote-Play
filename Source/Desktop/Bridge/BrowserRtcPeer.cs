@@ -70,6 +70,10 @@ internal sealed class BrowserRtcPeer : IAsyncDisposable
     internal bool HasControl => grant != 0 && !cancel.IsCancellationRequested && controls?.GrantedTo(participant) == true;
     // This viewer's own rate and stream; null without per-viewer video.
     internal ViewerLink? Link;
+    // Whether the guest is on this network, when its packets come through a door of this program (PuertaWeb) that hides its address.
+    internal Func<System.Net.IPEndPoint, bool>? AtHome;
+    // Tells the page the host ended it: a guest without a server has no other way to know at once.
+    internal void Goodbye() { try { if (home?.readyState == RTCDataChannelState.open) home.send("bye"); } catch (Exception) { } }
 
     internal BrowserRtcPeer(RTCConfiguration configuration, CancellationToken lifetime, BridgeInputArbiter? controls = null, string participant = "", int bindPort = 0,
         ViewerLease? lease = null)
@@ -99,6 +103,7 @@ internal sealed class BrowserRtcPeer : IAsyncDisposable
                 // The page reports its own receive-side numbers here once a second ("w1,<numbers>"); an older page sends nothing.
                 channel.onmessage += (dc, protocol, bytes) =>
                 {
+                    if (bytes is { Length: 3 } && bytes.AsSpan().SequenceEqual("bye"u8)) { cancel.Cancel(); return; }   // the page left
                     if (lease is not null && bytes is { Length: > 3 } && bytes[1] == (byte)'1' && bytes[2] == (byte)',' && (bytes[0] == (byte)'n' || bytes[0] == (byte)'k'))
                     {
                         Identify(lease, bytes);
@@ -125,7 +130,7 @@ internal sealed class BrowserRtcPeer : IAsyncDisposable
             if (state is RTCPeerConnectionState.failed or RTCPeerConnectionState.closed) cancel.Cancel();
             // the media path's far end decides whether this viewer uses the upload
             if (state == RTCPeerConnectionState.connected && Link is { } link && Connection.VideoStream?.DestinationEndPoint is System.Net.IPEndPoint far)
-                link.Lan = UdpmViewerPlace.IsPrivate(far.Address);
+                link.Lan = AtHome?.Invoke(far) ?? UdpmViewerPlace.IsPrivate(far.Address);
         };
         // Loss the browser reports for the video (RTCP receiver reports), for this viewer's own rate.
         Connection.OnReceiveReport += (from, media, report) =>
@@ -249,9 +254,14 @@ internal sealed class BrowserRtcPeer : IAsyncDisposable
     {
         if (cancel.IsCancellationRequested || Connection.connectionState != RTCPeerConnectionState.connected || packet.Buffer is null) return;
         // On a lower-rate copy this viewer does not get the console's video (audio and HOME pictures still go)
+        if (UltimaImagen.Repeated(packet.Header, HasUntil)) return;
         if (Link is { } link && packet.Header.IsVideo && !packet.Header.IsScreenshot && !link.Accept(0, ViewerTranscoder.IsKeyframe(packet.Buffer.Span))) return;
         if (!media.TryPublish(packet)) cancel.Cancel();
     }
+    // The kept picture was played to this viewer up to this capture time (UltimaImagen).
+    internal ulong HasUntil;
+    internal bool PublishKept(ReceivedPacket packet) => !cancel.IsCancellationRequested && media.TryPublish(packet);
+    internal CancellationToken Leaving => cancel.Token;
     // A lower-rate copy's packet: published when this viewer is on that copy (or moves to it at this keyframe).
     internal void PublishCopy(uint source, ReceivedPacket packet, bool keyframe)
     {
@@ -349,7 +359,7 @@ internal sealed class BrowserRtcPeer : IAsyncDisposable
             if (nal.Type == 8) { pps = video.Slice(nal.Offset, nal.Length).ToArray(); hasPps = true; }
             if (nal.Type == 5) idr = true;
         }
-        if (waitingIdr && !idr) { sentSkipped = true; return; }
+        if (waitingIdr && !idr) { sentSkipped = true; KeyframeRequests.Request("browser viewer waits for a picture"); return; }
         sentIdr = idr;
         byte[] accessUnit;
         if (idr && (!hasSps || !hasPps))
