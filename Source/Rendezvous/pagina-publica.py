@@ -9,6 +9,14 @@ joins with the ID and password alone (directo.js) and keeps working from the pho
 import hashlib, pathlib, re, shutil, sys
 
 web, out = pathlib.Path(__file__).resolve().parent / "Web", pathlib.Path(sys.argv[1])
+# The page, the desktop apps and the Switch app each carry the edition number; one left behind tells people to update for nothing.
+source = web.parents[1]
+editions = {name: re.search(pattern, (source / name).read_text(encoding="utf-8"))[1] for name, pattern in (
+    ("Rendezvous/Web/app.js", r"NX_WEB_VERSION = '[^']*\+oqb\.(\d+)'"),
+    ("Desktop/Core/UpdateCheck.cs", r"int Edition = (\d+);"),
+    ("Nro/source/Network/UpdateCheck.hpp", r"int Edition = (\d+);"))}
+if len(set(editions.values())) != 1:
+    sys.exit(f"The edition numbers differ: {editions}")
 if out.exists():
     if not (out / "directo.js").exists():
         sys.exit(f"{out} is not a copy of the page; not replacing it.")
