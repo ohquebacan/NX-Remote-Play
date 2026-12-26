@@ -506,7 +506,8 @@ document.querySelectorAll('#controls .stick').forEach((base) => {
       x /= length;
       y /= length;
     }
-    knob.style.transform = `translate(${x * radius * 0.6}px, ${y * radius * 0.6}px)`;
+    // offsetWidth: a stick made bigger or smaller scales its knob's travel too.
+    knob.style.transform = `translate(${x * base.offsetWidth * 0.3}px, ${y * base.offsetWidth * 0.3}px)`;
     // Small dead zone so resting a thumb on the centre sends neutral.
     const live = Math.hypot(x, y) < 0.12 ? 0 : 1;
     touchSticks[index] = { pointer: event.pointerId, x: x * live, y: -y * live };
@@ -1453,6 +1454,7 @@ function applyUi() {
   prefs.set('fill', ui.fill ? 1 : 0);
   prefs.set('pads', ui.pads ? 1 : 0);
   prefs.set('rotate', ui.rotate ? 1 : 0);
+  window.NxPads?.sync();
   placeShowButton();
   refreshMenu();
   if (player) void keepAwake();
@@ -1585,6 +1587,7 @@ function menuRows() {
   if (sharp?.available) rows.push({ text: 'Sharper picture', on: sharp.mode > 0, action: () => el('upscaleToggle').click() });
   rows.push({ text: 'Sound', on: !el('video').muted, action: () => el('sound').click() });
   rows.push({ text: 'On-screen buttons', on: padsShown(), action: togglePads });
+  if (padsShown() && !el('controls').hidden) rows.push({ text: 'Arrange buttons', icon: 'go', action: () => window.NxPads?.open() });
   rows.push({ text: 'Touch screen', on: touchEnabled, action: () => el('touch').click() });
   rows.push({ text: 'Show everything', icon: 'go', action: showInterface });
   rows.push({ text: 'Disconnect', out: true, action: () => el('disconnect').click() });

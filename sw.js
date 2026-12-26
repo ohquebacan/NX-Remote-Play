@@ -1,6 +1,6 @@
 'use strict';
 // Keeps the whole page on the phone, so it opens even when its address does not answer. A new version replaces it all at once.
-const CACHE = 'oqb-304837aa576d';
+const CACHE = 'oqb-588dc132f0b9';
 const FILES = [
   './',
   'app.css',
@@ -21,6 +21,7 @@ const FILES = [
   'idioma.js',
   'index.html',
   'manifest.webmanifest',
+  'pads.js',
   'upscale.js',
 ];
 self.addEventListener('install', (event) =>
