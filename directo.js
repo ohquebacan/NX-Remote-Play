@@ -306,13 +306,14 @@ fin`;
         const red = direccion.startsWith('nostr+')
           ? nostr(direccion.slice(6), codigo.buzon, firma, entra, lista)
           : mqtt(direccion.slice(5), codigo.buzon, entra, lista);
+        red.consola = !direccion.startsWith('nostr+'); // the console only speaks MQTT
         red.s.onclose = () => abiertas.delete(red);
         todas.push(red);
       } catch {}
     }
     return {
       abiertas,
-      publica: (carta) => abiertas.forEach((r) => r.publica(carta).catch(() => {})),
+      publica: (cartas) => abiertas.forEach((r) => cartas.manda(r)),
       cierra: () => todas.forEach((r) => r.s.close()),
     };
   }
@@ -331,6 +332,72 @@ fin`;
     });
   }
   const dato = (sdp, nombre) => (new RegExp(`^a=${nombre}:(\\S+)`, 'm').exec(sdp) || [])[1];
+
+  // ---- the console itself, with no computer (Source/Host/source/modes/DirectoWeb.c) ----
+  // It has no room for a browser's whole description, so each side's letter says only what the other cannot know, and the console's
+  // description is written here.
+  const partes = (sdp) => sdp.trimEnd().split(/\r?\n(?=m=)/);
+  const parte = (sdp, tipo) => partes(sdp).find((p) => p.startsWith('m=' + tipo)) || '';
+  const TIEMPO = /^a=extmap:(\d+)(?:\/\S+)? http:\/\/www\.webrtc\.org\/experiments\/rtp-hdrext\/abs-send-time$/m;
+  // The console sends H.264 High without B frames; the closest profile this browser takes comes first.
+  const PERFILES = ['640c', '64', '4d', '42e0', '42'];
+  function formatos(oferta) {
+    const video = parte(oferta, 'video'),
+      gusto = (f) => PERFILES.findIndex((p) => (/profile-level-id=(\w+)/i.exec(f)?.[1] || '42').toLowerCase().startsWith(p));
+    const h264 = [...video.matchAll(/^a=fmtp:(\d+) (.*packetization-mode=1.*)$/gm)]
+      .filter(([, n, f]) => new RegExp(`^a=rtpmap:${n} H264/90000`, 'mi').test(video) && gusto(f) >= 0)
+      .sort((a, b) => gusto(a[2]) - gusto(b[2]))[0];
+    const opus = /^a=rtpmap:(\d+) opus\/48000\/2/im.exec(parte(oferta, 'audio'));
+    return h264 && opus && { video: +h264[1], ajustes: h264[2], sonido: +opus[1], tiempo: +(TIEMPO.exec(video)?.[1] || 0) };
+  }
+  const publicas = (sdp) =>
+    [...sdp.matchAll(/^a=candidate:\S+ 1 udp \d+ (\d+\.\d+\.\d+\.\d+) (\d+) typ srflx/gim)].slice(0, 4).map((m) => ['publica', m[1], +m[2]]);
+  // `c`: the console's letter, with its addresses, its credentials (u, p) and its certificate's fingerprint (f).
+  function descripcion(oferta, c) {
+    const f = formatos(oferta);
+    if (!f || !/^[\w+/]{4,32}$/.test(c.u) || !/^[\w+/]{22,64}$/.test(c.p) || !/^[0-9a-f]{64}$/.test(c.f) || !Array.isArray(c.dir)) return null;
+    const comun = [
+      'c=IN IP4 0.0.0.0',
+      `a=ice-ufrag:${c.u}`,
+      `a=ice-pwd:${c.p}`,
+      `a=fingerprint:sha-256 ${c.f.toUpperCase().match(/../g).join(':')}`,
+      'a=setup:passive',
+    ];
+    c.dir.slice(0, 8).forEach(([via, ip, puerto], i) => {
+      if (!/^\d+\.\d+\.\d+\.\d+$/.test(ip) || !(puerto > 0 && puerto < 65536)) return;
+      const casa = via === 'casa';
+      comun.push(
+        `a=candidate:${i + 1} 1 udp ${(casa ? 2130706431 : 1694498815) - i} ${ip} ${+puerto} typ ${casa ? 'host' : 'srflx raddr 0.0.0.0 rport 0'}`,
+      );
+    });
+    comun.push('a=end-of-candidates');
+    const lineas = ['v=0', 'o=- 1 1 IN IP4 0.0.0.0', 's=-', 't=0 0', 'a=ice-lite', 'a=msid-semantic: WMS *'];
+    const grupo = /^a=group:BUNDLE.*$/m.exec(oferta);
+    if (grupo) lineas.push(grupo[0]);
+    for (const p of partes(oferta).slice(1)) {
+      const propia = [...comun, `a=mid:${dato(p, 'mid')}`];
+      if (p.startsWith('m=application')) {
+        lineas.push('m=application 9 UDP/DTLS/SCTP webrtc-datachannel', ...propia, 'a=sctp-port:5000', 'a=max-message-size:1024');
+        continue;
+      }
+      const video = p.startsWith('m=video'),
+        n = video ? f.video : f.sonido,
+        tiempo = TIEMPO.exec(p);
+      lineas.push(`m=${video ? 'video' : 'audio'} 9 UDP/TLS/RTP/SAVPF ${n}`, ...propia, 'a=sendonly', 'a=rtcp-mux');
+      if (f.tiempo && tiempo && +tiempo[1] === f.tiempo) lineas.push(tiempo[0]);
+      if (video)
+        lineas.push(
+          `a=rtpmap:${n} H264/90000`,
+          `a=fmtp:${n} ${f.ajustes}`,
+          `a=rtcp-fb:${n} nack`,
+          `a=rtcp-fb:${n} nack pli`,
+          `a=rtcp-fb:${n} goog-remb`,
+          'a=msid:nxvideo nxvideo0',
+        );
+      else lineas.push(`a=rtpmap:${n} opus/48000/2`, `a=fmtp:${n} stereo=1;sprop-stereo=1`, 'a=msid:nxaudio nxaudio0');
+    }
+    return lineas.join('\r\n') + '\r\n';
+  }
 
   // crea(config) makes a connection as the page needs it, not yet in use; gana(una) is called once, with the one that got through.
   // `sigue()` false = the user gave up. Throws an Error with a text for the page.
@@ -360,15 +427,24 @@ fin`;
       buzon?.cierra();
       for (const una of vivas) if (una !== ganadora) una.connection.close();
     };
-    // Sends a letter until its answer comes back (public networks may lose one).
-    async function pregunta(codigo, carta, limite) {
-      const sellada = await codigo.sella(carta);
+    // Sends a letter until its answer comes back (public networks may lose one). `corta`: the same for the console, which only reads
+    // that one; whoever has the room answers. Either may be null.
+    async function pregunta(codigo, larga, corta, limite) {
+      const paraTodos = larga && (await codigo.sella(larga)),
+        paraConsola = corta && (await codigo.sella(corta)),
+        { yo } = larga || corta;
+      const sellada = {
+        manda(red) {
+          if (paraConsola && red.consola) red.publica(paraConsola).catch(() => {});
+          if (paraTodos) red.publica(paraTodos).catch(() => {});
+        },
+      };
       return new Promise((listo, falla) => {
         const manda = () => buzon.publica(sellada);
         const cada = setInterval(() => {
             if (!sigue()) termina(null, new Error('cancelled'));
             else if (Date.now() - desde > limite) termina(null, new Error(buzon.abiertas.size
-              ? 'No room answered. Check the ID and password, and that OQB Remote Play is open on the computer.'
+              ? 'No room answered. Check the ID and password, and that OQB Remote Play is open on the Switch or the computer.'
               : 'Could not reach the public networks. Check your internet.'));
             else if (Date.now() - ultima > 3000) {
               ultima = Date.now();
@@ -379,11 +455,11 @@ fin`;
         let ultima = desde;
         const termina = (r, error) => {
           clearInterval(cada);
-          pendientes.delete(carta.yo);
+          pendientes.delete(yo);
           if (error) falla(error);
           else listo(r);
         };
-        pendientes.set(carta.yo, { termina, sellada });
+        pendientes.set(yo, { termina, sellada });
         manda();
       });
     }
@@ -399,6 +475,16 @@ fin`;
       sdp,
       claves,
     });
+    // The same letter for the console: under 1400 bytes.
+    const cartaCorta = ({ yo, para, hora }, sdp, cambia, dir) => {
+      const f = formatos(sdp),
+        huella = /^a=fingerprint:sha-256 (\S+)/im.exec(sdp);
+      if (!f || !huella) return null;
+      const { video, sonido, tiempo } = f;
+      return { v: 1, t: 'webtoca', yo, para, hora, cambia, pub: '', dir, huella: huella[1].replace(/:/g, '').toLowerCase(), video, sonido, tiempo };
+    };
+    const acepta = (una, c) =>
+      una.connection.setRemoteDescription({ type: 'answer', sdp: c.sdp || descripcion(una.connection.localDescription.sdp, c) });
     try {
       const primera = nueva(lista.espejos);
       const oferta = primera.connection
@@ -411,21 +497,22 @@ fin`;
         (c) => {
           const p = pendientes.get(c.para);
           if (!p) return;
-          if (c.t === 'webaqui' && c.sdp) p.termina(c.sdp);
+          if (c.t === 'webaqui' && (c.sdp || c.u)) p.termina(c);
           else if (c.t === 'lleno') p.termina(null, new Error('The room is full. Try again when someone leaves.'));
         },
-        (red) => pendientes.forEach((p) => red.publica(p.sellada).catch(() => {})),
+        (red) => pendientes.forEach((p) => p.sellada.manda(red)),
       );
       await oferta;
       const suyo = primera.connection.localDescription.sdp;
       const saluda = carta(suyo, [[dato(suyo, 'ice-ufrag'), dato(suyo, 'ice-pwd')]], '');
-      const respuesta = await pregunta(codigo, saluda, 16000);
-      anota('direct: the room answered');
-      await primera.connection.setRemoteDescription({ type: 'answer', sdp: respuesta });
+      const respuesta = await pregunta(codigo, saluda, cartaCorta(saluda, suyo, false, publicas(suyo)), 16000);
+      const consola = !respuesta.sdp;
+      anota(consola ? 'direct: the console answered' : 'direct: the room answered');
+      await acepta(primera, respuesta);
       await Promise.race([dentro, espera(3500)]);
-      // This device's internet (mobile data, usually) shows a different port to everybody: open many and let the computer look for one.
+      // This device's internet (mobile data, usually) shows a different port to everybody: open many and let the other side look for one.
       let antes = saluda.yo;
-      const publicas = [...new Set(suyo.split(/\r?\n/).filter((l) => / typ srflx/.test(l)))];
+      const vistas = [...new Set(suyo.split(/\r?\n/).filter((l) => / typ srflx/.test(l)))];
       for (let vez = 0; vez < 2 && !ganadora && sigue(); vez++) {
         anota(`direct: trying ${MUCHAS} connections at once`);
         const viejas = vivas;
@@ -440,13 +527,15 @@ fin`;
         );
         const sdps = varias.map((una) => una.connection.localDescription.sdp);
         const otra = carta(
-          sdps[0].trimEnd() + '\r\n' + publicas.join('\r\n') + '\r\n',
+          sdps[0].trimEnd() + '\r\n' + vistas.join('\r\n') + '\r\n',
           sdps.map((s) => [dato(s, 'ice-ufrag'), dato(s, 'ice-pwd')]),
           antes,
         );
         antes = otra.yo;
-        const sdp = await pregunta(codigo, otra, 20000);
-        await Promise.all(varias.map((una) => una.connection.setRemoteDescription({ type: 'answer', sdp }).catch(() => {})));
+        const c = consola
+          ? await pregunta(codigo, null, cartaCorta(otra, sdps[0], true, publicas(suyo)), 20000)
+          : await pregunta(codigo, otra, null, 20000);
+        await Promise.all(varias.map((una) => acepta(una, c).catch(() => {})));
         await Promise.race([dentro, espera(15000)]);
       }
       if (!ganadora && sigue())

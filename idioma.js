@@ -15,7 +15,8 @@ const NX_TEXTS = {
   Online: 'En línea',
   'No internet': 'Sin internet',
   'Where do I find the codes?': '¿Dónde veo los códigos?',
-  'On the Mac or PC, open OQB Remote Play and connect the Switch by cable or Wi-Fi.': 'En la Mac o PC, abre OQB Remote Play y conecta la Switch por cable o por Wi-Fi.',
+  'On the Switch, open the room in OQB Remote Play. A Mac or PC with the Switch connected to it works too.':
+    'En la Switch, abre la sala en OQB Remote Play. También sirve una Mac o PC con la Switch conectada.',
   'Choose Invite, then open the link or scan the QR code. You join without typing anything.':
     'Toca Invitar y abre el enlace o escanea el QR. Así entras sin escribir nada.',
   'Asked for codes? They are the ID and password on that same screen.': '¿Te pide códigos? Son el ID y la clave de esa misma pantalla.',
@@ -52,8 +53,8 @@ const NX_TEXTS = {
   'The browser could not open the connection. Check the certificate warning and network.':
     'El navegador no pudo conectar. Acepta el aviso de seguridad de la página y revisa tu red.',
   'Connection ended.': 'La sala se cerró.',
-  'No room answered. Check the ID and password, and that OQB Remote Play is open on the computer.':
-    'Ninguna sala respondió. Revisa el ID y la clave, y que la computadora tenga OQB Remote Play abierto.',
+  'No room answered. Check the ID and password, and that OQB Remote Play is open on the Switch or the computer.':
+    'Ninguna sala respondió. Revisa el ID y la clave, y que la Switch o la computadora tenga OQB Remote Play abierto.',
   'Could not reach the public networks. Check your internet.': 'No hay conexión con las redes públicas. Revisa tu internet.',
   'The room is full. Try again when someone leaves.': 'La sala está llena. Prueba cuando alguien salga.',
   'The two connections could not reach each other directly. Try from another Wi-Fi or with mobile data.':
