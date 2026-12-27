@@ -10,6 +10,9 @@
 //  - The tunnel: both sides then write to each other's addresses at the same time, which opens each router from the inside. It is
 //    encrypted, and carries the UDP video as datagrams and the session's connection as a reliable stream.
 //
+// A guest in a browser (Source/Rendezvous/Web/directo.js) leaves its letter in the same mailbox, but what follows is WebRTC, which is
+// what browsers speak: DirectoWeb.c.
+//
 // Nothing here has a thread of its own: the system's threads are nearly used up. The mailbox runs on the room's thread (PunchWake.c) and
 // a tunnel on its viewer's two (Viewers.c).
 
@@ -32,6 +35,12 @@ void Directo_Olvida(Viewer *v);
 static inline bool Directo_Es(int socket)
 {
     return socket >= DIRECTO_BASE;
+}
+// A browser's: it has no stream nor datagrams, only DirectoWeb_Sesion may use it.
+#define DIRECTO_WEB (DIRECTO_BASE + VIEWER_MAX)
+static inline bool Directo_EsWeb(int socket)
+{
+    return socket >= DIRECTO_WEB;
 }
 ssize_t Directo_Envia(int socket, const void *datos, size_t n);
 ssize_t Directo_Recibe(int socket, void *datos, size_t n);

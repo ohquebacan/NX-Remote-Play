@@ -134,3 +134,15 @@ La consola ya no usa el servidor del proyecto original, y las apps tampoco lo ti
 ### Menos hilos (`+oqb.7`)
 
 - `Source/Host/source/modes/HostThreads.c`, `HostThreads.h` (nuevos), `UsbAuto.c`, `PunchProbe.c`, `Viewers.c`, `nxrp_layers.cpp`, `nxrp_video/`: el módulo crea los hilos de transmitir al abrir la sala y los devuelve al cerrarla. Si no alcanzan, la sala no se abre y lo avisa, en vez de cerrar la consola.
+
+## El teléfono directo a la Switch (`+oqb.8`)
+
+El navegador de un teléfono entra a la consola sin una Mac o PC en medio, por el Wi-Fi de casa o desde otro internet. El módulo habla WebRTC, lo mismo que usan los navegadores para las videollamadas.
+
+- `Source/Host/source/net/WebRtc.c`, `WebRtc.h`, `WebRtcCifra.c`, `WebRtcCifra.h` (nuevos): lo mínimo de WebRTC, escrito para este módulo: ICE, DTLS 1.2, SRTP y los canales de datos. Reenvía lo que se pierde.
+- `Source/Host/source/modes/DirectoWeb.c`, `DirectoWeb.h` (nuevos): la partida con un navegador. Sube o baja la calidad según lo que aguanta su internet.
+- `Source/Host/source/modes/Directo.c`, `Directo.h`, `PunchProbe.c`: la sala reconoce a un navegador y le contesta. Con la consola por cable a una computadora no contesta ella, para que no haya dos respuestas.
+- `Source/Host/source/modes/Viewers.c`, `Viewers.h`: quitar los controles, echar a alguien y los dispositivos de confianza funcionan igual con un navegador.
+- `Source/Rendezvous/Web/directo.js`, `app.js`, `index.html`, `idioma.js`: la página pregunta a la computadora y a la consola, y entra con la primera que contesta.
+
+Cada teléfono usa un hilo de la consola, la mitad que una app, y unos 320 KB de memoria. Hacen falta el módulo y la página de esta versión.

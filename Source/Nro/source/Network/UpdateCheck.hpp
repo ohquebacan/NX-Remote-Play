@@ -10,7 +10,7 @@ constexpr const char *ReleasesPage = "https://github.com/ohquebacan/NX-Remote-Pl
 // The original project, by ElectroTamp. Its QR code is in SceneHost.cpp (CodigoOriginal).
 constexpr const char *OriginalPage = "https://github.com/ElectroTamp/NX-Remote-Play";
 // Number of this edition: the N of the "+oqb.N" at the end of its release tag. Raise it with every release.
-constexpr int Edition = 7;
+constexpr int Edition = 8;
 std::string FullVersion();
 
 enum class State

@@ -14,6 +14,7 @@
 #include "ClientInput.h"
 #include "Viewers.h"
 #include "Directo.h"
+#include "DirectoWeb.h"
 #include "HostThreads.h"
 #include "UdpmVideo.h"
 #include "../third_party/nanoprintf.h"
@@ -972,7 +973,10 @@ static void DirectSessionThread(void *arg)
     {
         if (Directo_EnCasa(socket))
             Viewers_SetKind(v, ViewerKind_Lan);
-        StreamVideoOverPunchedSocket(v, socket);
+        if (Directo_EsWeb(socket))
+            DirectoWeb_Sesion(v, socket);
+        else
+            StreamVideoOverPunchedSocket(v, socket);
         SocketClose(&socket);
     }
     Directo_Olvida(v);

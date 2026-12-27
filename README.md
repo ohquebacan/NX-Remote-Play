@@ -10,7 +10,7 @@ Juega tu Nintendo Switch en otra pantalla. Es la versión de OH! QUÉ BACÁN, ba
 | Mac con chip Apple, desde macOS 13 | [NX-Remote-Play-Mac.dmg](https://github.com/ohquebacan/NX-Remote-Play/releases/latest/download/NX-Remote-Play-Mac.dmg) | La misma app de escritorio, adaptada a Mac |
 | Switch con CFW | Desde OQB Updater, en Juego remoto, o el archivo Switch de [la última versión](https://github.com/ohquebacan/NX-Remote-Play/releases/latest) | El módulo recompilado para 23.6 y la app con el diseño nuevo |
 
-**Android, iPhone y iPad:** no se instala nada. Conecta la Switch, por cable o por Wi-Fi, a una Mac o PC con OQB Remote Play abierto, toca **Invitar** y escanea el QR con el teléfono. Se juega desde el navegador, en casa o con datos móviles. Para verlo a pantalla completa en iPhone, agrega la página a la pantalla de inicio.
+**Android, iPhone y iPad:** no se instala nada y no hace falta una computadora. Abre la sala en la Switch, entra a [la página](https://ohquebacan.github.io/NX-Remote-Play/) desde el teléfono y escribe el ID y la clave, o escanea el QR que muestra OQB Updater. Se juega desde el navegador, en casa o con datos móviles, directo a la consola. Si la Switch está por cable en una Mac o PC con OQB Remote Play abierto, contesta la computadora. Para verlo a pantalla completa en iPhone, agrega la página a la pantalla de inicio.
 
 ### Abrir la app en Mac por primera vez
 
@@ -25,13 +25,14 @@ Es una beta. Se probó en una Switch Lite con firmware 23.6 y Atmosphère 1.12.3
 
 - Mario Kart 8 Deluxe con dos personas a la vez, una desde una Mac y otra desde el navegador de un iPhone, por el Wi-Fi de casa.
 - Una partida de más de una hora desde una Mac.
+- Un iPhone con datos móviles, directo a la consola y con un juego abierto, durante un minuto y medio.
 - Desde otro internet, en los menús: una Mac conectada a los datos de un celular, directo a la consola, y un iPhone con datos móviles, por la Mac de casa.
 
-Falta probar la app de Windows en una PC, el navegador de un Android y un juego abierto desde otro internet. Con muchos módulos encendidos, la consola puede cerrarse al abrir un juego: apaga los que no uses. Los parches del sistema son los originales, hechos para 23.0.1 y 23.5.0.
+Falta probar la app de Windows en una PC, el navegador de un Android y una partida larga desde un teléfono. Con muchos módulos encendidos, la consola puede cerrarse al abrir un juego: apaga los que no uses. Los parches del sistema son los originales, hechos para 23.0.1 y 23.5.0.
 
 ### Sin servidor
 
-La consola y las apps se encuentran por redes públicas y gratuitas, con mensajes cifrados, y después se conectan directo entre ellas. No pasa por un servidor nuestro ni del proyecto original. Las redes que se usan están en [redes.txt](Source/Rendezvous/Web/redes.txt), que se puede cambiar sin publicar otra versión. Si dos redes de internet no permiten la conexión directa, no se puede entrar; por el Wi-Fi de casa no hace falta internet.
+La consola y las apps se encuentran por redes públicas y gratuitas, con mensajes cifrados, y después se conectan directo entre ellas. No pasa por un servidor nuestro ni del proyecto original. Las redes que se usan están en [redes.txt](Source/Rendezvous/Web/redes.txt), que se puede cambiar sin publicar otra versión. Si dos redes de internet no permiten la conexión directa, no se puede entrar: pasa, por ejemplo, si la Switch usa el internet compartido de un celular y el teléfono está en otra red. Con las apps, por el Wi-Fi de casa no hace falta internet; la página sí lo necesita para encontrar la sala.
 
 Lo que ve cada red está explicado en [PRIVACY-AND-CONNECTIONS.txt](Source/ReleaseSupport/PRIVACY-AND-CONNECTIONS.txt).
 

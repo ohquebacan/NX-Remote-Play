@@ -1,4 +1,5 @@
 #include "Directo.h"
+#include "DirectoWeb.h"
 #include "modes.h"
 #include "PunchProbe.h"
 #include "../net/Cifra.h"
@@ -62,6 +63,10 @@ typedef struct
     u32 hora;
     bool cambia; // its internet uses a different port for every destination
     u8 publica[65];
+    // A browser's letter has these instead of the key.
+    bool esWeb;
+    OfertaWeb web;
+    char deja[NUMERO + 1]; // an earlier attempt of the same page, which this one replaces
     int entradas;
     Entrada entrada[ENTRADAS];
 } Carta;
@@ -181,11 +186,24 @@ static bool LeeEntradas(Texto *t, Carta *c)
     }
     return Come(t, ']');
 }
+static bool LeeHuella(const char *a, u8 d[32])
+{
+    if (strlen(a) != 64)
+        return false;
+    for (int i = 0; i < 64; i++)
+    {
+        const int v = a[i] >= '0' && a[i] <= '9' ? a[i] - '0' : a[i] >= 'a' && a[i] <= 'f' ? a[i] - 'a' + 10 : -1;
+        if (v < 0)
+            return false;
+        d[i / 2] = (u8)(i & 1 ? d[i / 2] | v : v << 4);
+    }
+    return true;
+}
 static bool LeeCarta(const char *texto, size_t n, Carta *c)
 {
     Texto t = {texto, texto + n};
-    char pub[200] = "";
-    u32 version = 0;
+    char pub[200] = "", huella[72] = "";
+    u32 version = 0, video = 0, sonido = 0, tiempo = 0;
     memset(c, 0, sizeof(*c));
     if (!Come(&t, '{'))
         return false;
@@ -207,6 +225,16 @@ static bool LeeCarta(const char *texto, size_t n, Carta *c)
             bien = Cadena(&t, pub, sizeof(pub));
         else if (!strcmp(k, "dir"))
             bien = LeeEntradas(&t, c);
+        else if (!strcmp(k, "para"))
+            bien = Cadena(&t, c->deja, sizeof(c->deja));
+        else if (!strcmp(k, "huella"))
+            bien = Cadena(&t, huella, sizeof(huella));
+        else if (!strcmp(k, "video"))
+            bien = Numero(&t, &video);
+        else if (!strcmp(k, "sonido"))
+            bien = Numero(&t, &sonido);
+        else if (!strcmp(k, "tiempo"))
+            bien = Numero(&t, &tiempo);
         else
         {
             if (!strcmp(k, "cambia"))
@@ -218,6 +246,12 @@ static bool LeeCarta(const char *texto, size_t n, Carta *c)
     } while (Come(&t, ','));
     u8 spki[160];
     size_t largo = 0;
+    if (!strcmp(c->tipo, "webtoca"))
+    {
+        c->esWeb = true;
+        c->web.ptV = (u8)video, c->web.ptA = (u8)sonido, c->web.tiempo = (u8)tiempo;
+        return version == 1 && strlen(c->yo) == NUMERO && LeeHuella(huella, c->web.huella) && video - 1 < 127 && sonido - 1 < 127 && tiempo < 15;
+    }
     if (version != 1 || strlen(c->yo) != NUMERO || mbedtls_base64_decode(spki, sizeof(spki), &largo, (const u8 *)pub, strlen(pub)) != 0 || largo != 91 ||
         memcmp(spki, SpkiP256, 26) != 0)
         return false;
@@ -232,9 +266,9 @@ typedef struct
     u8 clave[32];
 } Codigo;
 
-// Writes and seals an answer: [nonce 12][seal 16][text]. `publica` NULL = a letter without addresses.
+// Writes and seals an answer: [nonce 12][seal 16][text]. `publica` NULL = a letter without a key. `mas`: what else it says.
 static u32 EscribeCarta(const Codigo *cod, const char *tipo, const char *yo, const char *para, u32 hora, bool cambia, const u8 *publica,
-                        const Entrada *e, int n, u8 *salida, size_t max)
+                        const char *mas, const Entrada *e, int n, u8 *salida, size_t max)
 {
     char texto[640], pub[128] = "";
     if (publica)
@@ -245,8 +279,8 @@ static u32 EscribeCarta(const Codigo *cod, const char *tipo, const char *yo, con
         memcpy(spki + 26, publica, 65);
         mbedtls_base64_encode((u8 *)pub, sizeof(pub), &largo, spki, sizeof(spki));
     }
-    int van = npf_snprintf(texto, sizeof(texto), "{\"v\":1,\"t\":\"%s\",\"yo\":\"%s\",\"para\":\"%s\",\"hora\":%u,\"cambia\":%s,\"pub\":\"%s\",\"dir\":[", tipo, yo,
-                           para, (unsigned)hora, cambia ? "true" : "false", pub);
+    int van = npf_snprintf(texto, sizeof(texto), "{\"v\":1,\"t\":\"%s\",\"yo\":\"%s\",\"para\":\"%s\",\"hora\":%u,\"cambia\":%s,\"pub\":\"%s\"%s,\"dir\":[", tipo, yo,
+                           para, (unsigned)hora, cambia ? "true" : "false", pub, mas);
     for (int i = 0; i < n && van < (int)sizeof(texto) - 60; i++)
     {
         const u8 *ip = (const u8 *)&e[i].ip;
@@ -266,11 +300,13 @@ static u32 EscribeCarta(const Codigo *cod, const char *tipo, const char *yo, con
 typedef struct
 {
     Carta carta; // whose `yo` is empty when nobody is here
+    Carta otra;  // the same page trying again, until its thread takes it (TomaOtra)
     u64 llego;   // when it knocked
     Codigo codigo;
     u8 respuesta[768];
     u32 largo;   // 0 = the answer is not ready yet
     u32 redes;   // the networks it knocked through and still have to carry the answer
+    bool espera; // a browser's page that is not in yet
 } Invitado;
 static Mutex g_turno; // guards g_invitados and g_vistos
 static Invitado g_invitados[VIEWER_MAX];
@@ -465,7 +501,7 @@ static void Lleno(Red *r, const Carta *c)
     char yo[NUMERO + 1];
     randomGet(azar, sizeof(azar));
     Hex(azar, sizeof(azar), yo);
-    const u32 n = EscribeCarta(&g_codigo, "lleno", yo, c->yo, c->hora, false, NULL, NULL, 0, sellada, sizeof(sellada));
+    const u32 n = EscribeCarta(&g_codigo, "lleno", yo, c->yo, c->hora, false, NULL, "", NULL, 0, sellada, sizeof(sellada));
     if (n)
         Publica(r, sellada, n);
 }
@@ -476,12 +512,12 @@ static void LlegaCarta(Red *r, const u8 *p, u32 n)
     static Carta c;
     const u32 bit = 1u << (r - g_red);
     if (n < 29 || n > CARTA_MAX + 28 || !Cifra_Abre(&g_codigo.llave, p, g_codigo.buzon, 32, p + 28, n - 28, claro, p + 12) ||
-        !LeeCarta((const char *)claro, n - 28, &c) || strcmp(c.tipo, "toca") != 0 || !c.entradas || !HoraBuena(c.hora))
+        !LeeCarta((const char *)claro, n - 28, &c) || !(c.esWeb || (!strcmp(c.tipo, "toca") && c.entradas)) || !HoraBuena(c.hora))
         return;
     bool conocida = false;
     mutexLock(&g_turno);
     for (int i = 0; i < VIEWER_MAX; i++)
-        if (!strcmp(g_invitados[i].carta.yo, c.yo))
+        if (!strcmp(g_invitados[i].carta.yo, c.yo) || !strcmp(g_invitados[i].otra.yo, c.yo))
         {
             // Every repeated knock gets the same answer again: the first one may have been lost.
             g_invitados[i].redes |= bit;
@@ -489,6 +525,15 @@ static void LlegaCarta(Red *r, const u8 *p, u32 n)
         }
     for (int i = 0; i < 16; i++)
         conocida |= !strcmp(g_vistos[i], c.yo);
+    // A page that could not get through with one connection comes back with many: it keeps its place.
+    for (int i = 0; i < VIEWER_MAX && !conocida && c.esWeb && c.deja[0]; i++)
+        if (g_invitados[i].espera && (!strcmp(g_invitados[i].carta.yo, c.deja) || !strcmp(g_invitados[i].otra.yo, c.deja)))
+        {
+            g_invitados[i].otra = c;
+            g_invitados[i].redes = bit;
+            g_invitados[i].largo = 0;
+            conocida = true;
+        }
     mutexUnlock(&g_turno);
     // With a computer on the cable that computer has the picture, and answers by itself.
     if (conocida || Viewers_UsbActive())
@@ -508,8 +553,9 @@ static void LlegaCarta(Red *r, const u8 *p, u32 n)
     g->llego = AhoraUs();
     g->largo = 0;
     g->redes = bit;
+    g->espera = c.esWeb;
     mutexUnlock(&g_turno);
-    NetworkSupportLine("mailbox: a guest knocked through %s; viewer slot %d", r->nombre, Viewers_Slot(v));
+    NetworkSupportLine("mailbox: a guest knocked through %s%s; viewer slot %d", r->nombre, c.esWeb ? " with a browser" : "", Viewers_Slot(v));
     if (!PunchProbe_ServeDirect(v))
     {
         Directo_Olvida(v);
@@ -1206,11 +1252,15 @@ ssize_t Directo_RecibeSuelto(int socket, void *datos, size_t n)
 }
 struct sockaddr_in Directo_Lejos(int socket)
 {
+    if (Directo_EsWeb(socket))
+        return DirectoWeb_Lejos(socket - DIRECTO_WEB);
     Tunel *t = De(socket);
     return t ? t->primero : Dir(0, 0);
 }
 bool Directo_EnCasa(int socket)
 {
+    if (Directo_EsWeb(socket))
+        return DirectoWeb_EnCasa(socket - DIRECTO_WEB);
     Tunel *t = De(socket);
     return t && t->via == Via_Casa;
 }
@@ -1228,6 +1278,8 @@ static void Libera(Tunel *t)
 }
 void Directo_Cierra(int socket)
 {
+    if (Directo_EsWeb(socket))
+        DirectoWeb_Cierra(socket - DIRECTO_WEB);
     Tunel *t = De(socket);
     if (!t)
         return;
@@ -1258,7 +1310,7 @@ static int Puerta(void)
     return s;
 }
 // Asks public STUN servers for the address and port they see. Different ports for different servers = "cambia". Returns the entries.
-static int MiraDesdeFuera(Tunel *t, Entrada e[2])
+static int MiraDesdeFuera(int s, bool *cambia, Entrada e[2])
 {
     RedPublica espejos[4];
     int cuantos = 0;
@@ -1277,7 +1329,7 @@ static int MiraDesdeFuera(Tunel *t, Entrada e[2])
     int preguntas = 0, van = 0, vistas = 0;
     u16 puerto = 0;
     const u32 mia = (u32)gethostid();
-    if (mia && mia != INADDR_NONE && mia != htonl(INADDR_LOOPBACK) && bsdGetSockName(t->s, (struct sockaddr *)&yo, &largoYo) == 0)
+    if (mia && mia != INADDR_NONE && mia != htonl(INADDR_LOOPBACK) && bsdGetSockName(s, (struct sockaddr *)&yo, &largoYo) == 0)
         e[van++] = (Entrada){mia, ntohs(yo.sin_port), Via_Casa};
     for (int i = 0; i < cuantos && preguntas < 3; i++)
     {
@@ -1298,11 +1350,11 @@ static int MiraDesdeFuera(Tunel *t, Entrada e[2])
         {
             for (int i = 0; i < preguntas; i++)
                 if (!pregunta[i].contestada)
-                    bsdSendTo(t->s, pregunta[i].q, 20, MSG_DONTWAIT, (struct sockaddr *)&pregunta[i].a, sizeof(pregunta[i].a));
+                    bsdSendTo(s, pregunta[i].q, 20, MSG_DONTWAIT, (struct sockaddr *)&pregunta[i].a, sizeof(pregunta[i].a));
             envio = AhoraUs() + 400000;
         }
         u8 b[600];
-        const ssize_t n = bsdRecvFrom(t->s, b, sizeof(b), MSG_DONTWAIT, NULL, NULL);
+        const ssize_t n = bsdRecvFrom(s, b, sizeof(b), MSG_DONTWAIT, NULL, NULL);
         if (n < 0)
         {
             svcSleepThread(5000000);
@@ -1327,7 +1379,7 @@ static int MiraDesdeFuera(Tunel *t, Entrada e[2])
                             e[van++] = (Entrada){ip, visto, Via_Publica};
                     }
                     else if (visto != puerto)
-                        t->cambia = true;
+                        *cambia = true;
                     if (vistas == 2 && fin > AhoraUs() + 250000)
                         fin = AhoraUs() + 250000; // two answers are enough to compare; a third gets a moment more
                     break;
@@ -1468,10 +1520,134 @@ static bool Abre(Tunel *t, const Carta *otra, Viewer *v, const Entrada *mias, in
     return true;
 }
 
+// ---- a guest in a browser ----
+#define TIROS_WEB 16       // each of the page's many connections is behind an unknown port: 400 tries per second, like the computer's
+#define VUELTA_WEB 40000   // every so many microseconds
+
+// The answer, with everything the page needs to call this console. Sent by the room's thread.
+static void ContestaWeb(Invitado *g, int slot, bool cambia, const Entrada *mias, int n)
+{
+    static u8 sellada[VIEWER_MAX][sizeof(g->respuesta)];
+    char mas[WEB_DATOS_MAX], yo[NUMERO + 1];
+    u8 azar[NUMERO / 2];
+    randomGet(azar, sizeof(azar));
+    Hex(azar, sizeof(azar), yo);
+    DirectoWeb_Datos(slot, mas);
+    const u32 hora = g->carta.hora + (u32)((AhoraUs() - g->llego) / 1000000);
+    const u32 largo = EscribeCarta(&g->codigo, "webaqui", yo, g->carta.yo, hora, cambia, NULL, mas, mias, n, sellada[slot], sizeof(sellada[slot]));
+    mutexLock(&g_turno);
+    if (!g->otra.yo[0])
+    {
+        memcpy(g->respuesta, sellada[slot], largo);
+        g->largo = largo;
+    }
+    mutexUnlock(&g_turno);
+}
+// The page tried again: its newest letter takes the place of the one before.
+static bool TomaOtra(Invitado *g)
+{
+    mutexLock(&g_turno);
+    const bool hay = g->otra.yo[0];
+    if (hay)
+    {
+        memcpy(g_vistos[g_vistosVan++ % 16], g->carta.yo, sizeof(g_vistos[0]));
+        g->carta = g->otra;
+        g->llego = AhoraUs();
+        memset(&g->otra, 0, sizeof(g->otra));
+    }
+    mutexUnlock(&g_turno);
+    return hay;
+}
+static int EntraWeb(Viewer *v, Invitado *g)
+{
+    const int slot = Viewers_Slot(v);
+    Entrada mias[2];
+    bool cambia = false, dentro = false;
+    const int s = Puerta();
+    if (s == SOCKET_INVALID || !DirectoWeb_Abre(v, s))
+    {
+        NetworkSupportLine("browser: could not prepare the way for a guest");
+        return SOCKET_INVALID;
+    }
+    const int n = MiraDesdeFuera(s, &cambia, mias);
+    TomaOtra(g);
+    DirectoWeb_Espera(slot, &g->carta.web);
+    ContestaWeb(g, slot, cambia, mias, n);
+    const u64 llamo = AhoraUs();
+    u64 desde = llamo, siguiente = 0, vuelta = 0;
+    // Every port of its address once, in an order nobody can guess.
+    u32 paso, puerto, intentos = 1;
+    randomGet(&puerto, sizeof(puerto));
+    do
+        randomGet(&paso, sizeof(paso));
+    while (!(paso %= 64512) || paso % 2 == 0 || paso % 3 == 0 || paso % 7 == 0); // 64512 = 2^10 * 3^2 * 7
+    puerto %= 64512;
+    while (!dentro)
+    {
+        const u64 us = AhoraUs();
+        bool vecino = false;
+        for (int i = 0; i < n; i++)
+            for (int j = 0; j < g->carta.entradas; j++)
+                vecino |= mias[i].via == Via_Publica && mias[i].ip == g->carta.entrada[j].ip;
+        // A page that does not get through at once writes again with many connections, a few seconds later: if it has not, nobody is there.
+        const u64 paciencia = vecino && !DirectoWeb_Llamo(slot) ? 8000000 : g->carta.cambia ? 23000000 : 11000000;
+        if (us - desde > paciencia || Viewers_Kicked(v) || !atomic_load(&g_sirve))
+            break;
+        if (TomaOtra(g))
+        {
+            intentos++;
+            desde = us;
+            siguiente = 0;
+            DirectoWeb_Espera(slot, &g->carta.web);
+            ContestaWeb(g, slot, cambia, mias, n);
+        }
+        // This console's router only lets in packets from an address something was sent to.
+        if (us >= siguiente)
+        {
+            for (int i = 0; i < g->carta.entradas; i++)
+                DirectoWeb_Toca(slot, g->carta.entrada[i].ip, g->carta.entrada[i].puerto);
+            siguiente = us + 150000;
+        }
+        if (g->carta.cambia && us >= vuelta && !DirectoWeb_Llamo(slot))
+        {
+            for (int i = 0, k = 0; i < g->carta.entradas && k < 2; i++)
+            {
+                bool vista = g->carta.entrada[i].via != Via_Publica;
+                for (int j = 0; j < i; j++)
+                    vista |= g->carta.entrada[j].ip == g->carta.entrada[i].ip;
+                if (vista)
+                    continue;
+                k++;
+                for (u32 t = 0; t < TIROS_WEB; t++)
+                    DirectoWeb_Toca(slot, g->carta.entrada[i].ip, (u16)(1024 + (puerto + t * paso) % 64512));
+            }
+            puerto = (puerto + TIROS_WEB * paso) % 64512;
+            vuelta = us + VUELTA_WEB;
+        }
+        dentro = DirectoWeb_Paso(slot);
+        svcSleepThread(dentro ? 0 : 3000000);
+    }
+    mutexLock(&g_turno);
+    g->espera = false;
+    mutexUnlock(&g_turno);
+    if (!dentro)
+    {
+        NetworkSupportLine("browser: guest not connected (attempts %u, %d addresses, ports change here=%d there=%d, heard=%d)", (unsigned)intentos, n, cambia,
+                           g->carta.cambia, DirectoWeb_Llamo(slot));
+        DirectoWeb_Cierra(slot);
+        return SOCKET_INVALID;
+    }
+    NetworkSupportLine("browser: guest connected through %s (attempts %u, %u ms after the answer)", DirectoWeb_EnCasa(slot) ? "the same network" : "its router",
+                       (unsigned)intentos, (unsigned)((AhoraUs() - llamo) / 1000));
+    return DIRECTO_WEB + slot;
+}
+
 int Directo_Entra(Viewer *v)
 {
     const int slot = Viewers_Slot(v);
-    Invitado *g = &g_invitados[slot]; // its letter no longer changes; only the answer's fields need the turn
+    Invitado *g = &g_invitados[slot]; // an app's letter no longer changes; only the answer's fields need the turn
+    if (g->carta.esWeb)
+        return EntraWeb(v, g);
     const u64 desde = AhoraUs();
     u8 azar[NUMERO / 2], publica[65];
     char yo[NUMERO + 1];
@@ -1496,10 +1672,10 @@ int Directo_Entra(Viewer *v)
         Libera(t);
         return SOCKET_INVALID;
     }
-    const int n = MiraDesdeFuera(t, mias);
+    const int n = MiraDesdeFuera(t->s, &t->cambia, mias);
     const u32 hora = g->carta.hora + (u32)((AhoraUs() - g->llego) / 1000000);
     static u8 sellada[VIEWER_MAX][sizeof(g->respuesta)];
-    const u32 largo = EscribeCarta(&g->codigo, "aqui", yo, g->carta.yo, hora, t->cambia, publica, mias, n, sellada[slot], sizeof(sellada[slot]));
+    const u32 largo = EscribeCarta(&g->codigo, "aqui", yo, g->carta.yo, hora, t->cambia, publica, "", mias, n, sellada[slot], sizeof(sellada[slot]));
     mutexLock(&g_turno);
     memcpy(g->respuesta, sellada[slot], largo);
     g->largo = largo;

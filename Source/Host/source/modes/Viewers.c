@@ -506,6 +506,17 @@ static u32 InputWant(const Viewer *v)
     return NqInputSize(v->inBuf[0], v->deliveryFeedback);
 }
 
+// Not allowed now: the Viewers screen's permission, or the NRO is in front. Never for a trusted device.
+static bool InputBlocked(const Viewer *v, u8 type, u32 size)
+{
+    if (v->trusted)
+        return false;
+    const bool nroFront = Viewers_NroFrontBlocking();
+    const bool isHome = type == SYS_PACKET_TYPE;
+    const bool isPad = type == CTRL_PACKET_TYPE || (size == TOUCH_PACKET_SIZE && type <= 1);
+    return (isPad && (v->noControls || nroFront)) || (isHome && (v->noHome || nroFront));
+}
+
 static bool PollInput(Viewer *v)
 {
     u8 pendingCtrl[CTRL_PACKET_SIZE] = {0};
@@ -595,13 +606,9 @@ static bool PollInput(Viewer *v)
         }
 
         const u8 type = v->inBuf[0];
-        const bool nroFront = !v->trusted && Viewers_NroFrontBlocking();
-        const bool isHome = type == SYS_PACKET_TYPE;
-        const bool isPad = type == CTRL_PACKET_TYPE || (want == TOUCH_PACKET_SIZE && type <= 1);
-        if (!v->trusted && ((isPad && (v->noControls || nroFront)) || (isHome && (v->noHome || nroFront))))
+        if (InputBlocked(v, type, want))
         {
-            // Not allowed now (Viewers screen permission, or the NRO is in front): read and dropped.
-            v->inHave = 0;
+            v->inHave = 0; // read and dropped
             continue;
         }
         if (type == CTRL_PACKET_TYPE)
@@ -632,25 +639,28 @@ static bool PollInput(Viewer *v)
     return alive;
 }
 
+// A block that just started lets go of what this viewer still holds: Controls off frees its player place (like
+// Controller: Off on the viewer), the NRO in front only centres the pad so player places stay as they are.
+// A trusted device is never blocked.
+static void LetGoOfBlocked(Viewer *v)
+{
+    const bool trusted = v->trusted;
+    const bool nroFront = !trusted && Viewers_NroFrontBlocking();
+    const u8 padWant = trusted ? 0 : v->noControls ? 2 : nroFront ? 1 : 0;
+    if (padWant > v->padLetGo)
+        ClientInputLetGo(v->slot, padWant, false);
+    v->padLetGo = padWant;
+    const bool homeWant = !trusted && (v->noHome || nroFront);
+    if (homeWant && !v->homeLetGo)
+        ClientInputLetGo(v->slot, 0, true);
+    v->homeLetGo = homeWant;
+}
+
 bool Viewers_ServiceInput(Viewer *v)
 {
     if (v->kick)
         return false;
-    {
-        // A block that just started lets go of what this viewer still holds: Controls off frees its player place (like
-        // Controller: Off on the viewer), the NRO in front only centres the pad so player places stay as they are.
-        // A trusted device is never blocked.
-        const bool trusted = v->trusted;
-        const bool nroFront = !trusted && Viewers_NroFrontBlocking();
-        const u8 padWant = trusted ? 0 : v->noControls ? 2 : nroFront ? 1 : 0;
-        if (padWant > v->padLetGo)
-            ClientInputLetGo(v->slot, padWant, false);
-        v->padLetGo = padWant;
-        const bool homeWant = !trusted && (v->noHome || nroFront);
-        if (homeWant && !v->homeLetGo)
-            ClientInputLetGo(v->slot, 0, true);
-        v->homeLetGo = homeWant;
-    }
+    LetGoOfBlocked(v);
     if (!PollInput(v))
         return false;
     ClientInputService();
@@ -709,6 +719,47 @@ static void ServeControls(void)
         if (g_viewers[i].control && !Viewers_ServiceInput(&g_viewers[i]))
             EndControlLocked(&g_viewers[i]);
     mutexUnlock(&g_controlLock);
+}
+
+bool Viewers_WebAllowed(const Viewer *v, const u8 *packet, u32 size)
+{
+    return !InputBlocked(v, packet[0], size);
+}
+
+void Viewers_WebInput(Viewer *v, const u8 *packet, u32 size)
+{
+    ClientInputApplySlot(v->slot, packet, size);
+}
+
+void Viewers_WebKey(Viewer *v, const u8 *packet)
+{
+    CheckDeviceKey(v, packet);
+}
+
+bool Viewers_WebService(Viewer *v)
+{
+    if (v->kick)
+        return false;
+    LetGoOfBlocked(v);
+    ClientInputService();
+    ServeControls();
+    return true;
+}
+
+void Viewers_WebVideoSent(Viewer *v)
+{
+    mutexLock(&v->lock);
+    v->completedTicket = v->sendingTicket;
+    v->completedNs = armTicksToNs(svcGetSystemTick());
+    v->sendingTicket = 0;
+    mutexUnlock(&v->lock);
+}
+
+void Viewers_WebTarget(Viewer *v, u32 bps)
+{
+    mutexLock(&v->lock);
+    v->deliveryControl.target_bps = bps;
+    mutexUnlock(&v->lock);
 }
 
 static void NxrpInputThread(void *arg)

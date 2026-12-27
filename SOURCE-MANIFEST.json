@@ -23,8 +23,8 @@
     },
     {
       "Path": "README.md",
-      "Bytes": 28650,
-      "SHA256": "ACCA5520E32516A118AB0111517B6854A5C6FED98CA1C84FD17C29EFB732002B"
+      "Bytes": 29124,
+      "SHA256": "A68E31864F6EA2EC49DB38F1D5BA0F6EB3DEBED79842C40305C2AA14443B2B36"
     },
     {
       "Path": "Source/Android/app/build.gradle",
@@ -614,7 +614,7 @@
     {
       "Path": "Source/Desktop/Core/UpdateCheck.cs",
       "Bytes": 6353,
-      "SHA256": "3F0B0D339B7A9A781DB906F6EC19DF4EC03E8D6B133E0A0CB81456AF11437294"
+      "SHA256": "B43C2575E3B46B831BAA4BB745D01DBDBFF70C2AB0004C3981FA8BA1F8F9A504"
     },
     {
       "Path": "Source/Desktop/Core/VideoBitrateMeter.cs",
@@ -2468,8 +2468,8 @@
     },
     {
       "Path": "Source/Host/source/modes/PunchProbe.c",
-      "Bytes": 54188,
-      "SHA256": "5A373D9497CD660E71B4EF7F45D9107F62D345DD474E3F140D17C23C1CD5D6E8"
+      "Bytes": 54306,
+      "SHA256": "3C402CE48E9FB30C2B20E162C557267DFF5D1951C1314DD0CFE752B59424A5AD"
     },
     {
       "Path": "Source/Host/source/modes/PunchProbe.h",
@@ -2513,13 +2513,13 @@
     },
     {
       "Path": "Source/Host/source/modes/Viewers.c",
-      "Bytes": 46709,
-      "SHA256": "F92C1E183C5C61BB9FBE202A34ECE3BD33D69E0F45F973D84DE6EA38DAD18152"
+      "Bytes": 47671,
+      "SHA256": "0461FE3101B6EE5971405837203F0B97061C71B35D0EB8D074BE063701C5D508"
     },
     {
       "Path": "Source/Host/source/modes/Viewers.h",
-      "Bytes": 6884,
-      "SHA256": "2D72425D0C23635C9FDB1330E26F1EB158CA37EDB524FFCD080E85480F81E784"
+      "Bytes": 7733,
+      "SHA256": "561050141A64EC729E1206C17D2B7A5087A90C6A9D5B066C7530ECD09A56A55C"
     },
     {
       "Path": "Source/Host/source/modes/ViewersWire.h",
@@ -3089,7 +3089,7 @@
     {
       "Path": "Source/Nro/source/Network/UpdateCheck.hpp",
       "Bytes": 1661,
-      "SHA256": "1541A0B27CF2BA891AB968AF58C73F8B74D0E899ACCFBC4C2063CF05A718CFE5"
+      "SHA256": "16435975A9969D5B68921A6FB41FA5340A1C9F119B7575EF85F5FE8A34BDAFD6"
     },
     {
       "Path": "Source/Nro/source/Network/ViewerName.hpp",
@@ -3383,8 +3383,8 @@
     },
     {
       "Path": "Source/ReleaseSupport/PRIVACY-AND-CONNECTIONS.txt",
-      "Bytes": 6817,
-      "SHA256": "65AE7465E801E02C9955E24EF918CB52917588FD687CC1FA3D3D6F0F43EF99F3"
+      "Bytes": 6998,
+      "SHA256": "4658AD2502CEA64A66C066F7D31231934CAE3CA6BAD2C3EE409CADCBC60E816D"
     },
     {
       "Path": "Source/ReleaseSupport/README.txt",
@@ -3553,8 +3553,8 @@
     },
     {
       "Path": "Source/Rendezvous/Web/app.js",
-      "Bytes": 68409,
-      "SHA256": "FCF363AD0573F7CCE09DE51E16A45A80239500C755109D29FB6999696F5E6E9C"
+      "Bytes": 68423,
+      "SHA256": "55B377980450D0B0872FF8B2D837AA04DEAC7C0B898B77DE640D91BCF9C8172F"
     },
     {
       "Path": "Source/Rendezvous/Web/assets/app_logo.png",
@@ -3608,8 +3608,8 @@
     },
     {
       "Path": "Source/Rendezvous/Web/index.html",
-      "Bytes": 18232,
-      "SHA256": "9E2FD73922F9D700AC99F614455CB04B74B4098187E70F6001E4E7F08CEB0CEE"
+      "Bytes": 18255,
+      "SHA256": "F7A922CC7A2453613711E7603A0F2EF64B98EDFE303B958F73C251816CC88AC2"
     },
     {
       "Path": "Source/Rendezvous/Web/manifest.webmanifest",
@@ -3673,8 +3673,8 @@
     },
     {
       "Path": "CAMBIOS-OQB.md",
-      "Bytes": 12396,
-      "SHA256": "6C101CE786AB0926F16D806AC963EED0C37976E9C47545C31BBD2CAAE667E9AE"
+      "Bytes": 13692,
+      "SHA256": "3878A945291A2F463733DACA35503CB9991B80E4C714A3D0DC1F5FC31BF2788C"
     },
     {
       "Path": "Source/Desktop/Core/Idioma.cs",
@@ -3818,8 +3818,8 @@
     },
     {
       "Path": "Source/Rendezvous/Web/idioma.js",
-      "Bytes": 13462,
-      "SHA256": "3C09B917C0170FA8C39C6CAAE581CCC42D29FFA9648BA845292857D48140D9CB"
+      "Bytes": 13535,
+      "SHA256": "236EF3E4C90641C4FC591881531CCAD1C0F00D7D6FC385A4D1EF3DE67A46B9A3"
     },
     {
       "Path": "build-mac.sh",
@@ -4043,8 +4043,8 @@
     },
     {
       "Path": "Source/Rendezvous/Web/directo.js",
-      "Bytes": 18195,
-      "SHA256": "258D24A58C697F4BA113BA42593CE489F9C6A9DCF454B50DDC8221A42763A121"
+      "Bytes": 23175,
+      "SHA256": "E51821EDEF5B290DF9DF1B276FF557F3AA6682C2A07C62F8B6AADDABEC8AF6FA"
     },
     {
       "Path": "Source/Rendezvous/Web/pads.js",
@@ -4063,13 +4063,13 @@
     },
     {
       "Path": "Source/Host/source/modes/Directo.c",
-      "Bytes": 50814,
-      "SHA256": "D4AB65B45AB449886FFA9406F12BBC5D197DA1A4B6E058132A32800306E7E194"
+      "Bytes": 58322,
+      "SHA256": "79A6064A26F95BBB9C22BAA9EDBE27CB7BBD157B9A0E7521A198300B65334B0D"
     },
     {
       "Path": "Source/Host/source/modes/Directo.h",
-      "Bytes": 2473,
-      "SHA256": "6D09396656E90F6FACAB112D5E80E8147C18FBDFDE12BAB8CAEC389E38903645"
+      "Bytes": 2863,
+      "SHA256": "D305187D43379374BC0054A3476BBFB54E720DA809A721A2810F9BD1550D3140"
     },
     {
       "Path": "Source/Host/source/modes/HostThreads.c",
@@ -4105,6 +4105,36 @@
       "Path": "Source/Rendezvous/Web/redes.txt",
       "Bytes": 937,
       "SHA256": "D5884828F0DABB9FFAE89559BE6963CBE451EE477180E6502A1521B284B221CF"
+    },
+    {
+      "Path": "Source/Host/source/modes/DirectoWeb.c",
+      "Bytes": 18117,
+      "SHA256": "6C090CB9ACEE4B39415FC140BFF5CA6ADA47999A75742577E37714C53034960E"
+    },
+    {
+      "Path": "Source/Host/source/modes/DirectoWeb.h",
+      "Bytes": 1783,
+      "SHA256": "9A334DB0C61165182199E8704D7A6BED39C440C879D3819560B207C8CBC82A46"
+    },
+    {
+      "Path": "Source/Host/source/net/WebRtc.c",
+      "Bytes": 46595,
+      "SHA256": "BBACA7BF382682CB18F47F86054A152DBD98115A94F211FB09C514268452BA0B"
+    },
+    {
+      "Path": "Source/Host/source/net/WebRtc.h",
+      "Bytes": 5658,
+      "SHA256": "7B20C1261C24E49AB242D4B72864B0B6585B388EE56F1545E82023BC68096835"
+    },
+    {
+      "Path": "Source/Host/source/net/WebRtcCifra.c",
+      "Bytes": 7098,
+      "SHA256": "ACCD032B0C722FD97EDA9B1983640B12D933D989825A86A93442158ADD142FC0"
+    },
+    {
+      "Path": "Source/Host/source/net/WebRtcCifra.h",
+      "Bytes": 820,
+      "SHA256": "F969E6F2D36E42513F71C63F8EC4E684AF18516BAD601AE734946FD2ED2420F4"
     }
   ]
 }

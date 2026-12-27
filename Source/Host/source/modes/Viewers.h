@@ -108,5 +108,13 @@ bool Viewers_VideoInputAlive(Viewer *v);
 bool Viewers_VideoSend(Viewer *v, const void *wire, u32 size, bool video);
 // NXRP: same completion/feedback accounting as NxrpSend, video sent over UDPM (UdpmVideo.c).
 bool Viewers_VideoSendUdp(Viewer *v, const void *wire, u32 size);
+// ---- a guest in a browser (modes/DirectoWeb.c) -------------------------------------------------------
+// It has no stream of bytes: its messages come whole, on its session's only thread, which does the input worker's job too.
+bool Viewers_WebAllowed(const Viewer *v, const u8 *packet, u32 size); // may it send this controller, touch or HOME packet now?
+void Viewers_WebInput(Viewer *v, const u8 *packet, u32 size);
+void Viewers_WebKey(Viewer *v, const u8 *packet);             // a device key's message (net/device_key.h)
+bool Viewers_WebService(Viewer *v);                           // to be called every few ms. False: its session has to end
+void Viewers_WebVideoSent(Viewer *v);                         // the picture Viewers_NextVideo gave has left
+void Viewers_WebTarget(Viewer *v, u32 bps);                   // what its connection takes
 // Reads this viewer's pending controller/touch bytes and services held touch/HOME. False once the peer is gone.
 bool Viewers_ServiceInput(Viewer *v);
