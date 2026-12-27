@@ -4,17 +4,71 @@
 // networks (Nostr relays and MQTT brokers), and then talk to each other directly. Only the copy of the page published on its own
 // address loads this file; the page the computer serves at home asks that computer.
 const Directo = (() => {
-  const REDES = [
-    'nostr+wss://nos.lol',
-    'nostr+wss://relay.primal.net',
-    'nostr+wss://offchain.pub',
-    'nostr+wss://nostr.mom',
-    'nostr+wss://relay.damus.io',
-    'mqtt+wss://broker.emqx.io:8084/mqtt',
-    'mqtt+wss://broker.hivemq.com:8884/mqtt',
-    'mqtt+wss://test.mosquitto.org:8081/mqtt',
-  ];
-  const ESPEJOS = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }];
+  // The networks, and the servers that tell each side its own address. redes.txt, next to this file, can change them without touching
+  // the page; its rules are in Source/Host/source/net/network_list.h and ListaRedes.cs does the same. Those here stay as a reserve.
+  const DE_FABRICA = `OQB-REDES 1
+mqtt broker.emqx.io 1883 8084 /mqtt
+mqtt broker.hivemq.com 1883 8884 /mqtt
+mqtt test.mosquitto.org 1883 8081 /mqtt
+nostr nos.lol 443 /
+nostr relay.primal.net 443 /
+nostr offchain.pub 443 /
+nostr nostr.mom 443 /
+nostr relay.damus.io 443 /
+stun stun.cloudflare.com 3478
+stun stun.l.google.com 19302
+stun stun.nextcloud.com 3478
+stun stun.sipgate.net 3478
+fin`;
+  function leeLista(escrita) {
+    const lineas = (s) =>
+      s
+        .split('\n')
+        .map((l) => l.split('#')[0].split(/[ \t\r]+/).filter(Boolean))
+        .filter((p) => p.length);
+    const servidor = (s) => /^[a-z0-9.-]{1,63}$/.test(s),
+      ruta = (s) => /^\/[A-Za-z0-9/_.-]{0,30}$/.test(s),
+      puerto = (s) => /^\d{1,5}$/.test(s) && +s < 65536;
+    const junta = (todas, fuera) => {
+      const v = { mqtt: new Set(), nostr: new Set(), stun: new Set(), consola: false };
+      const pon = (tipo, x) => {
+        const quien = x.replace(/(\w)\/.*/, '$1'); // the same server and port with another path is the same one
+        if (v[tipo].size >= 8) return false;
+        if (!ya.has(quien)) v[tipo].add(x);
+        ya.add(quien);
+        return true;
+      };
+      const ya = new Set();
+      for (const p of todas) {
+        if (p.length < 3 || !servidor(p[1]) || fuera.has(p[1]) || !puerto(p[2])) continue;
+        if (p[0] === 'mqtt' && p.length === 5 && puerto(p[3]) && +p[3] && ruta(p[4])) {
+          if (pon('mqtt', `mqtt+wss://${p[1]}:${+p[3]}${p[4]}`) && +p[2]) v.consola = true;
+        } else if (p[0] === 'nostr' && p.length === 4 && +p[2] && ruta(p[3])) pon('nostr', `nostr+wss://${p[1]}:${+p[2]}${p[3]}`);
+        else if (p[0] === 'stun' && p.length === 3 && +p[2]) pon('stun', `stun:${p[1]}:${+p[2]}`);
+      }
+      return v;
+    };
+    const suyas = escrita && escrita.length <= 4096 ? lineas(escrita) : [],
+      entera = suyas.length > 1 && suyas[0].join(' ') === 'OQB-REDES 1' && suyas.at(-1).join(' ') === 'fin';
+    const fuera = new Set(suyas.filter((p) => p[0] === 'fuera' && p.length === 2).map((p) => p[1]));
+    let v = entera && junta([...suyas, ...lineas(DE_FABRICA)], fuera);
+    const suya = !!v && v.consola && v.stun.size > 0;
+    if (!suya) v = junta(lineas(DE_FABRICA), new Set());
+    return { suya, redes: [...v.nostr, ...v.mqtt], espejos: [{ urls: [...v.stun].slice(0, 2) }] };
+  }
+  let lista = leeLista('');
+  try {
+    lista = leeLista(localStorage.getItem('oqb-redes'));
+  } catch {}
+  fetch('redes.txt', { cache: 'no-cache' })
+    .then((r) => (r.ok ? r.text() : ''))
+    .then((t) => {
+      const nueva = leeLista(t);
+      if (!nueva.suya) return;
+      lista = nueva;
+      localStorage.setItem('oqb-redes', t);
+    })
+    .catch(() => {});
   const MUCHAS = 48; // connections opened at once on a mobile network, see PuertaWeb.cs
   const texto = new TextEncoder(),
     lee = new TextDecoder();
@@ -238,7 +292,7 @@ const Directo = (() => {
       todas = [];
     let quien = null;
     const firma = () => (quien ??= firmante());
-    for (const direccion of window.OQB_REDES || REDES) {
+    for (const direccion of window.OQB_REDES || lista.redes) {
       try {
         const entra = async (b) => {
             const c = await codigo.abre(b);
@@ -346,7 +400,7 @@ const Directo = (() => {
       claves,
     });
     try {
-      const primera = nueva(ESPEJOS);
+      const primera = nueva(lista.espejos);
       const oferta = primera.connection
         .createOffer()
         .then((o) => primera.connection.setLocalDescription(o))
