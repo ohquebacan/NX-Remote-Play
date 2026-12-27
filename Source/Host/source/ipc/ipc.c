@@ -151,8 +151,7 @@ static bool HandleCommand(const Request *req)
             WriteResponseToTLS(ERR_IPC_INVSIZE);
             return false;
         }
-        PunchWake_SetEnabled(enabled != 0);
-        WriteResponseToTLS(0);
+        WriteResponseToTLS(PunchWake_SetEnabled(enabled != 0) ? 0 : ERR_IPC_INVALID_REQUEST);
         return false;
     }
     case CMD_GET_SERVER: {

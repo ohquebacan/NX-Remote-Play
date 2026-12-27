@@ -1,8 +1,10 @@
 #include "PunchWake.h"
 #include "modes.h"
 #include "PunchProbe.h"
+#include "Directo.h"
 #include "BridgeOwner.h"
 #include "Viewers.h"
+#include "HostThreads.h"
 #include "DirectOwnerProtocol.h"
 #include "../net/sockets.h"
 #include "../net/server_config.h"
@@ -12,6 +14,9 @@
 #include <stdlib.h>
 #include <stdatomic.h>
 
+// The room's thread. It keeps the code (made here, on this console) and the mailbox where guests from the internet knock (Directo.h).
+// No server takes part unless the user added one of their own (net/server_config.h); the rest of these notes is about that one.
+//
 // Rendezvous registration persists the server-issued ID/password and resumes it with
 // three-argument REGISTER. Periodic REFRESH replies can request a wake.
 // Renew credentials only on explicit request or identity expiry. Open and close the
@@ -69,6 +74,11 @@ bool PunchWake_IsTemporarilySuspended(void)
     u64 deadline = atomic_load(&g_temporaryDeadline);
     return deadline && svcGetSystemTick() < deadline;
 }
+// Nothing is being sent to the server: the session thread said so, or there is none while the room is closed.
+static bool Quiesced(void)
+{
+    return atomic_load(&g_quiesced) || !HostThreads_Running(HostThread_Codes);
+}
 bool PunchWake_TemporarilySuspend(u64 deadline)
 {
     if (deadline <= svcGetSystemTick())
@@ -77,9 +87,9 @@ bool PunchWake_TemporarilySuspend(u64 deadline)
         atomic_store(&g_quiesced, false);
     atomic_store(&g_temporaryDeadline, deadline);
     u64 start = svcGetSystemTick();
-    while (!atomic_load(&g_quiesced) && svcGetSystemTick() - start < armNsToTicks(2000000000ULL))
+    while (!Quiesced() && svcGetSystemTick() - start < armNsToTicks(2000000000ULL))
         svcSleepThread(10000000ULL);
-    return PunchWake_IsTemporarilySuspended() && atomic_load(&g_quiesced);
+    return PunchWake_IsTemporarilySuspended() && Quiesced();
 }
 void PunchWake_ClearTemporarySuspension(void)
 {
@@ -119,6 +129,8 @@ static atomic_bool g_enabled = true;
 static HostingSnapshot g_snapshot;
 static void SetSnapshot(HostingState state, const char *errorMessage)
 {
+    if (state == HostingState_Error && Directo_Abierto())
+        state = HostingState_Registered; // the server is missing, but guests find the room without it
     mutexLock(&g_idMutex);
     g_snapshot.state = state;
     // The current Session ID/Password are always reported when we have one - including while the
@@ -242,6 +254,26 @@ static bool IdentityIsFresh(void)
     return (now - g_persistedCreatedUtc) < IDENTITY_MAX_AGE_SECS;
 }
 
+// ---------------------------------------------------------------- the mailbox
+
+static bool HasServer(void)
+{
+    return g_relayHost[0] != 0;
+}
+// This thread rests with this instead of a plain sleep: guests knock at any moment.
+static void Rest(u32 ms)
+{
+    while (true)
+    {
+        const u32 step = ms < 100 ? ms : 100;
+        svcSleepThread(step * 1000000ULL);
+        const bool open = atomic_load(&g_enabled) && !PunchWake_IsTemporarilySuspended();
+        Directo_Buzon(open ? g_sessionId : "", open ? g_password : "");
+        if (!(ms -= step))
+            return;
+    }
+}
+
 // ---------------------------------------------------------------- UDP exchange
 
 // One send + bounded wait for one reply, then close. False on any failure/timeout.
@@ -286,7 +318,7 @@ static bool DoExchange(const char *message, char *reply, size_t replySize)
             got = true;
             break;
         }
-        svcSleepThread(100ULL * 1000 * 1000); // 100ms
+        Rest(100);
         waitedMs += 100;
     }
     SocketClose(&sock);
@@ -307,22 +339,17 @@ static void RaiseNotice(const char *text)
 static void RandomCode(char out[CRED_MAX])
 {
     static const char alphabet[] = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
-    static u64 counter = 0xD1B54A32D192ED03ull;
+    u8 random[5];
+    randomGet(random, sizeof(random));
     for (int i = 0; i < 5; i++)
-    {
-        counter = counter * 6364136223846793005ull + svcGetSystemTick() + 1442695040888963407ull;
-        out[i] = alphabet[(u32)((counter ^ (counter >> 33)) % (sizeof(alphabet) - 1))];
-    }
+        out[i] = alphabet[random[i] % (sizeof(alphabet) - 1)]; // 32 characters: no code is more likely than another
     out[5] = 0;
 }
 
 static void PublishIdentity(void);
 
-// Creates a brand-new Session ID/Password on this console (no server involved), persists it and
-// makes it the live identity - used when there is no saved identity at all (first boot, or the file
-// is gone) and when Refresh is pressed with the server unreachable. It works for connections on the
-// local network immediately; once the server is reachable the normal REGISTER-reclaim registers this
-// same pair there (or renews it if someone else already holds that id).
+// Creates a brand-new Session ID/Password on this console, persists it and makes it the live identity. With a server of the user's own,
+// the normal REGISTER-reclaim registers this same pair there (or renews it if someone else already holds that id).
 static void MintLocalIdentity(void)
 {
     RandomCode(g_persistedId);
@@ -467,6 +494,40 @@ static void DoRefreshCycle(void)
     {
         g_haveSession = false;
     }
+}
+
+// The room without any server: the code is this console's, and guests find it through the mailbox or on the local network.
+static void OwnCode(void)
+{
+    const bool wasForced = atomic_exchange(&g_forceNewNextRegister, false);
+    if (wasForced || !IdentityIsFresh())
+    {
+        if (!wasForced && g_havePersistedIdentity)
+            RaiseNotice(
+                "Your Session ID was more than 60 days old, so a new ID and password were issued automatically.");
+        MintLocalIdentity();
+    }
+    else if (g_persistedCreatedUtc == 0 && NowUtcSeconds() != 0)
+    {
+        g_persistedCreatedUtc = NowUtcSeconds();
+        PersistIdentity();
+    }
+    PublishIdentity();
+}
+static u64 g_closedSince; // when the mailbox was last seen closed, 0 = it is open
+static void OwnState(void)
+{
+    const u64 now = svcGetSystemTick();
+    if (Directo_Abierto())
+    {
+        g_closedSince = 0;
+        SetSnapshot(HostingState_Registered, NULL);
+    }
+    else if (!g_closedSince)
+        g_closedSince = now;
+    // A network that ends the connection is replaced in a moment: nothing to tell the user about yet.
+    else if (armTicksToNs(now - g_closedSince) > 8000000000ULL)
+        SetSnapshot(HostingState_Error, "Could not reach the public networks");
 }
 
 static size_t DirectExchange(int socket, struct sockaddr_in *address, const u8 *request, size_t size,
@@ -652,9 +713,39 @@ static void CloseIdleRoom(void)
     NetworkSupportLine("room closed: nobody connected for 5 minutes");
 }
 
+// The room is closed and its thread is no longer wanted: leave it as the thread itself would report it, and go.
+static bool LeaveClosedRoom(void)
+{
+    if (atomic_load(&g_enabled) || HostThreads_Stay(HostThread_Codes))
+        return false;
+    Directo_Buzon("", "");
+    PunchProbe_SetIdentity("", "");
+    SetSnapshot(HostingState_Disabled, NULL);
+    return true;
+}
+
+// A server was added, changed or removed in the NRO: leave the old one (best effort) and forget what it said.
+static void ChangeServer(void)
+{
+    if (g_directGeneration)
+        DirectCycle(2);
+    else if (g_haveSession)
+        DoUnregister();
+    mutexLock(&g_idMutex);
+    strcpy(g_relayHost, g_pendingHost);
+    g_relayPort = g_pendingPort;
+    mutexUnlock(&g_idMutex);
+    PunchProbe_SetRelay(g_relayHost, g_relayPort);
+    g_directGeneration = 0;
+    g_haveSession = false;
+}
+
 static void PunchWakeThread(void *arg)
 {
     (void)arg;
+    g_closedSince = 0;
+    if (!HasServer())
+        SetSnapshot(HostingState_Requesting, NULL);
 
     u32 failedCheckIns = 0;
     while (true)
@@ -668,11 +759,15 @@ static void PunchWakeThread(void *arg)
             memset(g_directTicket, 0, sizeof(g_directTicket));
             mutexUnlock(&g_idMutex);
             atomic_store(&g_quiesced, true);
-            svcSleepThread(POLL_MS * 1000000ULL);
+            if (LeaveClosedRoom())
+                return;
+            Rest(POLL_MS);
             continue;
         }
         atomic_store(&g_quiesced, false);
         CheckServerFile(); // the shared server.txt (NRO-owned) is applied every cycle, also for protected hosts
+        if (atomic_exchange(&g_serverChanged, false))
+            ChangeServer();
         // A new code (Refresh, or the 60-day age-out) belongs to a new Session ID, and the owner key is bound to
         // the old one. Release the old route, forget the key and carry on through the ordinary registration
         // below, which mints the new code; the next USB attachment enrolls a key for it automatically.
@@ -685,19 +780,21 @@ static void PunchWakeThread(void *arg)
             atomic_store(&g_directEnabled, false);
             g_haveSession = false;
         }
+        if (!HasServer() && atomic_load(&g_enabled))
+        {
+            OwnCode();
+            for (u32 waited = 0; waited < REFRESH_INTERVAL_MS && atomic_load(&g_enabled) && !atomic_load(&g_serverChanged) &&
+                                 !atomic_load(&g_forceNewNextRegister) && !PunchWake_IsTemporarilySuspended();
+                 waited += POLL_MS)
+            {
+                OwnState();
+                Rest(POLL_MS);
+                CloseIdleRoom();
+            }
+            continue;
+        }
         if (atomic_load(&g_directEnabled))
         {
-            if (atomic_exchange(&g_serverChanged, false))
-            {
-                if (g_directGeneration)
-                    DirectCycle(2);
-                mutexLock(&g_idMutex);
-                strcpy(g_relayHost, g_pendingHost);
-                g_relayPort = g_pendingPort;
-                mutexUnlock(&g_idMutex);
-                PunchProbe_SetRelay(g_relayHost, g_relayPort);
-                g_directGeneration = 0;
-            }
             if (!atomic_load(&g_enabled))
             {
                 if (g_directGeneration)
@@ -705,6 +802,8 @@ static void PunchWakeThread(void *arg)
                 g_directGeneration = 0;
                 PunchProbe_SetIdentity("", "");
                 SetSnapshot(HostingState_Disabled, NULL);
+                if (LeaveClosedRoom())
+                    return;
             }
             else
             {
@@ -719,29 +818,14 @@ static void PunchWakeThread(void *arg)
             const u32 interval = failedCheckIns && failedCheckIns <= FAST_RETRIES ? RETRY_INTERVAL_MS : REFRESH_INTERVAL_MS;
             for (u32 waited = 0; waited < interval; waited += POLL_MS)
             {
-                svcSleepThread(POLL_MS * 1000000ULL);
+                Rest(POLL_MS);
                 CloseIdleRoom();
                 if (PunchWake_IsTemporarilySuspended() || atomic_load(&g_serverChanged) ||
-                    atomic_load(&g_forceNewNextRegister))
+                    atomic_load(&g_forceNewNextRegister) || !HostThreads_Wanted(HostThread_Codes))
                     break;
             }
             continue;
         }
-        // Server changed from the NRO: leave the old server (best effort), switch, and
-        // re-register at the new one - REGISTER-reclaim resumes the same Session ID/Password.
-        if (atomic_exchange(&g_serverChanged, false))
-        {
-            if (g_haveSession)
-                DoUnregister();
-            mutexLock(&g_idMutex);
-            strncpy(g_relayHost, g_pendingHost, sizeof(g_relayHost) - 1);
-            g_relayHost[sizeof(g_relayHost) - 1] = 0;
-            g_relayPort = g_pendingPort;
-            mutexUnlock(&g_idMutex);
-            PunchProbe_SetRelay(g_relayHost, g_relayPort);
-            g_haveSession = false;
-        }
-
         if (!atomic_load(&g_enabled))
         {
             // Hosting turned off from the NRO: no REGISTER/REFRESH at all. Tell the server
@@ -757,10 +841,17 @@ static void PunchWakeThread(void *arg)
             mutexUnlock(&g_idMutex);
             SetSnapshot(HostingState_Disabled, NULL);
             while (!atomic_load(&g_enabled) && !PunchWake_IsTemporarilySuspended())
-                svcSleepThread(POLL_MS * 1000000ULL);
+            {
+                if (LeaveClosedRoom())
+                    return;
+                Rest(POLL_MS);
+            }
             continue;
         }
 
+        // Closing the room withdrew the code. It works on the local network from now on, whether or not the server answers.
+        if (!g_haveSession && g_sessionId[0])
+            PunchProbe_SetIdentity(g_sessionId, g_password);
         if (!g_haveSession || atomic_load(&g_forceNewNextRegister))
             DoRegisterCycle();
         else
@@ -769,7 +860,7 @@ static void PunchWakeThread(void *arg)
         // Short polls so a "new code" request is picked up promptly.
         for (u32 waited = 0; waited < REFRESH_INTERVAL_MS; waited += POLL_MS)
         {
-            svcSleepThread(POLL_MS * 1000000ULL);
+            Rest(POLL_MS);
             CloseIdleRoom();
             if (PunchWake_IsTemporarilySuspended() || atomic_load(&g_forceNewNextRegister) ||
                 !atomic_load(&g_enabled) || atomic_load(&g_serverChanged))
@@ -789,6 +880,7 @@ void PunchWake_Start(FsFileSystem *sdCard)
     }
 
     g_sdCard = sdCard;
+    Directo_Prepara(sdCard);
     mutexInit(&g_idMutex);
     g_snapshot.state = HostingState_Idle;
     {
@@ -836,7 +928,23 @@ void PunchWake_Start(FsFileSystem *sdCard)
         strcpy(g_snapshot.password, g_password);
     }
 
-    LaunchThread(&PunchWakeThreadHandle, PunchWakeThread, NULL, PunchWakeStackArea, sizeof(PunchWakeStackArea), 0x2C);
+    HostThreads_Define(HostThread_Codes, &PunchWakeThreadHandle, PunchWakeThread, PunchWakeStackArea,
+                       sizeof(PunchWakeStackArea), 0x2C);
+    if (atomic_load(&g_enabled))
+        HostThreads_OpenRoom(); // carried out by HostThreads_Begin, once the video side is up
+    else
+    {
+        PunchProbe_SetIdentity("", "");
+        SetSnapshot(HostingState_Disabled, NULL);
+    }
+}
+
+void PunchWake_RoomRefused(void)
+{
+    atomic_store(&g_enabled, false);
+    PunchProbe_SetIdentity("", "");
+    SetSnapshot(HostingState_Disabled, NULL);
+    RaiseNotice("The console is too busy to open the room. Close the game or restart, then try again.");
 }
 
 bool PunchWake_GetLocalIdentity(char *outId, size_t idSize, char *outPassword, size_t passwordSize)
@@ -872,10 +980,7 @@ void PunchWake_GetServer(char *out, size_t outSize)
     if (haveOwn)
         return;
 
-    // PunchWake_Start never ran (no punch_wake.txt on this console), so g_relayHost is empty -
-    // this used to report ":0", which the NRO took as the server and then pointed its footer
-    // probe and Connect at nothing. Report the server PunchProbe loaded
-    // (server.txt or the built-in default), or an empty string if there is none.
+    // There is no server, or PunchWake_Start never ran: what PunchProbe loaded, or an empty string if there is none.
     char host[64], id[32], pw[64];
     u16 port = 0;
     if (PunchProbe_GetRelayConfig(host, sizeof(host), &port, id, sizeof(id), pw, sizeof(pw)) && host[0] && port)
@@ -884,7 +989,7 @@ void PunchWake_GetServer(char *out, size_t outSize)
         out[0] = 0;
 }
 
-// Accepts "host:port" (or a bare host, default port 7921). Rejects anything without a plain
+// Accepts "host:port" (or a bare host, default port 7921), or "" for no server. Rejects anything without a plain
 // hostname/IPv4 character set so a stray URL/space can't corrupt the shared server.txt.
 bool PunchWake_SetServer(const char *hostPort)
 {
@@ -892,7 +997,7 @@ bool PunchWake_SetServer(const char *hostPort)
     strncpy(host, hostPort, sizeof(host) - 1);
     host[sizeof(host) - 1] = 0;
 
-    unsigned port = 7921;
+    unsigned port = host[0] ? 7921 : 0;
     char *colon = strrchr(host, ':');
     if (colon)
     {
@@ -903,7 +1008,7 @@ bool PunchWake_SetServer(const char *hostPort)
             return false;
         port = (unsigned)p;
     }
-    if (host[0] == 0)
+    if (host[0] == 0 && hostPort[0] != 0)
         return false;
     // Hostnames are resolved on use (SocketResolveHostV4); only reject characters that cannot be a name.
     for (const char *c = host; *c; c++)
@@ -937,22 +1042,41 @@ void PunchWake_GetSnapshot(HostingSnapshot *out)
     mutexUnlock(&g_idMutex);
 }
 
-void PunchWake_SetEnabled(bool enabled)
+static bool SetEnabledLocked(bool enabled)
 {
     atomic_store(&g_idleSince, 0);
-    atomic_store(&g_enabled, enabled);
+    atomic_store(&g_enabled, enabled); // before the thread that reads it starts
+    if (enabled && g_sdCard && !HostThreads_OpenRoom())
+    {
+        PunchWake_RoomRefused();
+        return false;
+    }
+    if (!enabled)
+        HostThreads_CloseRoom(); // the threads end by themselves; this may be one of them
     if (!g_sdCard)
-        return;
+        return true;
 
     // Flush is required - a reboot right after toggling must not lose the choice.
     fsFsDeleteFile(g_sdCard, ENABLED_STATE_PATH);
     if (R_FAILED(fsFsCreateFile(g_sdCard, ENABLED_STATE_PATH, 1, 0)))
-        return;
+        return true;
     FsFile file;
     if (R_FAILED(fsFsOpenFile(g_sdCard, ENABLED_STATE_PATH, FsOpenMode_Write, &file)))
-        return;
+        return true;
     const char value = enabled ? '1' : '0';
     fsFileWrite(&file, 0, &value, 1, FsWriteOption_Flush);
     fsFileClose(&file);
+    return true;
+}
+
+// The app and the automatic closing may ask at the same moment: one after the other, or the choice, the threads and the file
+// could each end up with a different answer.
+bool PunchWake_SetEnabled(bool enabled)
+{
+    static Mutex turn;
+    mutexLock(&turn);
+    const bool ok = SetEnabledLocked(enabled);
+    mutexUnlock(&turn);
+    return ok;
 }
 

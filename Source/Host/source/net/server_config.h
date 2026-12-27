@@ -1,31 +1,28 @@
 #pragma once
-// Shared server configuration. ONE file, /config/nxremoteplay/server.txt on the SD card, is the
-// single source of truth for which rendezvous server is used. The NRO is the only writer; the sysmodule and
-// the NRO both parse it with THIS header and apply the result to themselves.
+// Shared server configuration. No server is needed: the devices find each other with the code (modes/Directo.h). Somebody who runs a
+// rendezvous server of their own can add it here. ONE file, /config/nxremoteplay/server.txt on the SD card, is the single source of
+// truth; the NRO is the only writer; the sysmodule and the NRO both parse it with THIS header and apply the result to themselves.
 //
 // This header is deliberately dependency-free C (no libnx, no printf family) and exists as an identical copy in
 // Source/Nro/source/HostProtocol/ and Source/Host/source/net/. Tools/Test-Compatibility.py fails if the copies
 // differ. File format (plain ASCII, one key=value per line, unknown keys ignored, CR/LF tolerated):
 //
-//   mode=default            default  -> use the line "default="; custom -> use the line "custom="
-//   default=play.nxremoteplay.com:7921
+//   mode=default            default -> no server; custom -> also use the line "custom="
 //   custom=my.server.example:9000
 //
 // Server text = IPv4 address or DNS name, optional ":port" (7921 when omitted), kept exactly as typed. The
-// effective server is always returned as "host:port" with the explicit port.
+// effective server is returned as "host:port" with the explicit port, or "" when there is none.
 #include <stdbool.h>
 #include <stddef.h>
 #include <string.h>
 
 #define SERVERCFG_TEXT_MAX 64
 #define SERVERCFG_DEFAULT_PORT 7921
-#define SERVERCFG_BUILTIN_DEFAULT "play.nxremoteplay.com:7921"
 #define SERVERCFG_PATH "/config/nxremoteplay/server.txt"
 
 typedef struct {
-	bool useDefault;                       // toggle: true = "mode=default"
-	char defaultServer[SERVERCFG_TEXT_MAX]; // normalised host:port
-	char customServer[SERVERCFG_TEXT_MAX];  // normalised host:port, or "" when none
+	bool useCustom;                        // toggle: true = "mode=custom"
+	char customServer[SERVERCFG_TEXT_MAX]; // normalised host:port, or "" when none
 } ServerConfig;
 
 static inline bool ServerCfg_IsDigit(char c) { return c >= '0' && c <= '9'; }
@@ -108,13 +105,11 @@ static inline bool ServerCfg_Normalize(const char* typed, char* out, size_t outS
 
 static inline void ServerCfg_Defaults(ServerConfig* c)
 {
-	c->useDefault = true;
-	memset(c->defaultServer, 0, sizeof(c->defaultServer));
+	c->useCustom = false;
 	memset(c->customServer, 0, sizeof(c->customServer));
-	strcpy(c->defaultServer, SERVERCFG_BUILTIN_DEFAULT);
 }
 
-// Parses the file text. Always leaves *c usable (built-in default when keys are missing/invalid).
+// Parses the file text. Always leaves *c usable (no server when keys are missing/invalid).
 // Returns true if at least a valid "mode=" line was found (i.e. the file really configured something).
 static inline bool ServerCfg_Parse(const char* text, ServerConfig* c)
 {
@@ -138,10 +133,9 @@ static inline bool ServerCfg_Parse(const char* text, ServerConfig* c)
 			char norm[SERVERCFG_TEXT_MAX];
 			if (strcmp(key, "mode") == 0)
 			{
-				if (strcmp(val, "default") == 0) { c->useDefault = true; sawMode = true; }
-				else if (strcmp(val, "custom") == 0) { c->useDefault = false; sawMode = true; }
+				if (strcmp(val, "default") == 0) { c->useCustom = false; sawMode = true; }
+				else if (strcmp(val, "custom") == 0) { c->useCustom = true; sawMode = true; }
 			}
-			else if (strcmp(key, "default") == 0) { if (ServerCfg_Normalize(val, norm, sizeof(norm))) strcpy(c->defaultServer, norm); }
 			else if (strcmp(key, "custom") == 0)  { if (ServerCfg_Normalize(val, norm, sizeof(norm))) strcpy(c->customServer, norm); }
 		}
 		p = *eol ? eol + 1 : eol;
@@ -149,30 +143,29 @@ static inline bool ServerCfg_Parse(const char* text, ServerConfig* c)
 	return sawMode;
 }
 
-// The server to actually use: the default when the toggle is ON (or no valid custom exists), else the custom one.
+// The server to actually use; "" = none.
 static inline const char* ServerCfg_Effective(const ServerConfig* c)
 {
-	if (c->useDefault || c->customServer[0] == 0) return c->defaultServer;
-	return c->customServer;
+	return c->useCustom ? c->customServer : "";
 }
 
 // Serialises to the file text (always ends with a newline). Returns the length, or 0 if outSize is too small.
 static inline size_t ServerCfg_Format(const ServerConfig* c, char* out, size_t outSize)
 {
-	const char* mode = c->useDefault ? "mode=default\n" : "mode=custom\n";
-	const size_t need = strlen(mode) + 8 + strlen(c->defaultServer) + 1 + 7 + strlen(c->customServer) + 1 + 1;
+	const char* mode = c->useCustom ? "mode=custom\n" : "mode=default\n";
+	const size_t need = strlen(mode) + 7 + strlen(c->customServer) + 1 + 1;
 	if (need > outSize) return 0;
 	size_t o = 0;
 	strcpy(out + o, mode); o += strlen(mode);
-	strcpy(out + o, "default="); o += 8; strcpy(out + o, c->defaultServer); o += strlen(c->defaultServer); out[o++] = '\n';
 	strcpy(out + o, "custom="); o += 7; strcpy(out + o, c->customServer); o += strlen(c->customServer); out[o++] = '\n';
 	out[o] = 0;
 	return o;
 }
 
-// Splits a normalised "host:port" into host (outHost, outHostSize) and port. False if not in that form.
+// Splits an effective server into host (outHost, outHostSize) and port; "" gives an empty host and port 0. False if not in that form.
 static inline bool ServerCfg_Split(const char* hostPort, char* outHost, size_t outHostSize, unsigned* outPort)
 {
+	if (!hostPort[0]) { outHost[0] = 0; *outPort = 0; return outHostSize > 0; }
 	const char* colon = strrchr(hostPort, ':');
 	if (!colon || colon == hostPort) return false;
 	const size_t hl = (size_t)(colon - hostPort);

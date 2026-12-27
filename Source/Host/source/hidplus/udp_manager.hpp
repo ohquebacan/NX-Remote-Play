@@ -76,6 +76,7 @@ extern "C"
     };
 
     int poll_udp_input(struct input_message *buf);
+    void close_udp_input(void); // the next poll opens it again
     void networkThread(void *_);
     //  (multi-viewer): the same, for remote source `slot` (0..3). Each slot has its own virtual pad.
     void ApplyRelayHidPlusStateSlot(int slot, struct input_message message);

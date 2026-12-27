@@ -93,6 +93,7 @@ constexpr u32 DzSplit = 3;
 constinit const u8 *g_dz_raw = nullptr;
 constinit u8 *g_dz_dst = nullptr;
 constinit s32 g_dz_state = 0; // 0 not started, 1 running, -1 could not start
+constinit bool g_dz_quit = false; // read by the worker after g_dz_go
 os::EventType g_dz_go, g_dz_done;
 alignas(os::ThreadStackAlignment) constinit u8 g_dz_stack[16 * 1024] = {};
 constinit os::ThreadType g_dz_thread = {};
@@ -605,6 +606,10 @@ void DzMain(void *)
     for (;;)
     {
         os::WaitEvent(std::addressof(g_dz_go));
+        if (g_dz_quit)
+        {
+            return;
+        }
         nxrp_deswizzle::BlockRows(g_dz_raw, g_dz_dst, 0, DzSplit);
         os::SignalEvent(std::addressof(g_dz_done));
     }
@@ -622,11 +627,14 @@ bool DzEnsure()
         ams::mitm::applet::LogLine("layers: the system has few threads left - single-thread copy");
         return false;
     }
+    g_dz_quit = false;
     os::InitializeEvent(std::addressof(g_dz_go), false, os::EventClearMode_AutoClear);
     os::InitializeEvent(std::addressof(g_dz_done), false, os::EventClearMode_AutoClear);
     if (R_FAILED(os::CreateThread(std::addressof(g_dz_thread), DzMain, nullptr, g_dz_stack, sizeof(g_dz_stack),
                                   os::GetThreadPriority(os::GetCurrentThread()))))
     {
+        os::FinalizeEvent(std::addressof(g_dz_done));
+        os::FinalizeEvent(std::addressof(g_dz_go));
         g_dz_state = -1;
         ams::mitm::applet::LogLine("layers: de-swizzle worker thread not created, single-thread copy");
         return false;
@@ -635,6 +643,22 @@ bool DzEnsure()
     os::StartThread(std::addressof(g_dz_thread));
     g_dz_state = 1;
     return true;
+}
+
+// Called by the thread that calls Deswizzle, so the worker is waiting for g_dz_go. The next frame starts it again (or
+// tries again, when there was no thread for it).
+void DzStop()
+{
+    if (g_dz_state > 0)
+    {
+        g_dz_quit = true;
+        os::SignalEvent(std::addressof(g_dz_go));
+        os::WaitThread(std::addressof(g_dz_thread));
+        os::DestroyThread(std::addressof(g_dz_thread));
+        os::FinalizeEvent(std::addressof(g_dz_done));
+        os::FinalizeEvent(std::addressof(g_dz_go));
+    }
+    g_dz_state = 0;
 }
 
 // raw slot copy -> dst, block-rows 0..2 on the worker, 3..5 here (one thread if the worker could not start). Returns
@@ -836,6 +860,11 @@ extern "C" bool UnifiedLayersEligible(void)
     return R_FAILED(::ams::pm::dmnt::GetProcessId(std::addressof(album),
                                                   ::ams::ncm::ProgramId{UINT64_C(0x010000000000100D)})) ||
            album.value == 0;
+}
+
+extern "C" void UnifiedLayersRelease(void)
+{
+    DzStop();
 }
 
 extern "C" void UnifiedLayersNoteFallback(void)

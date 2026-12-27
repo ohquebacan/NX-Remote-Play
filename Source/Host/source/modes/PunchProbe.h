@@ -1,5 +1,6 @@
 #pragma once
 #include <switch.h>
+#include "Viewers.h"
 
 // Manually-triggered, single-attempt TCP hole-punch MECHANICS probe. This is deliberately
 // scoped to exactly one new variable, on top of what's already hardware-proven:
@@ -24,6 +25,8 @@ void PunchProbe_WatchButtons(void);
 // Fires a probe attempt from a non-button trigger (PunchWake.c's UDP CHECKIN loop). See
 // PunchProbe.c's definition for why this skips the button watcher's game-focus guard.
 void PunchProbe_RequestWake(void);
+// Lets in the guest whose letter this place was reserved for (Directo.h), on the place's own thread. False = no thread left for it.
+bool PunchProbe_ServeDirect(Viewer *v);
 
 // USB holds the same exclusive session gate as LAN/punch. This is capture
 // ownership only; authenticated rendezvous delegation is a later stage.

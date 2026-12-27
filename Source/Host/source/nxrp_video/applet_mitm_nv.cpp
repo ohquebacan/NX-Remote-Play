@@ -49,6 +49,7 @@
 #include "applet_mitm_donor.hpp"
 #include "applet_mitm_slotmatch.hpp"
 #include "applet_mitm_idlework.hpp"
+#include "../modes/HostThreads.h"
 #include <atomic>
 #include <cstring>
 #include <cstdio>
@@ -1527,6 +1528,10 @@ void RunVicBlit(s32 slot)
     {
         return;
     }
+    ON_SCOPE_EXIT
+    {
+        UnifiedLayersRelease();
+    };
 
     const u32 sidx = (slot >= 0 && static_cast<u32>(slot) < g_game_surface.num_slots) ? static_cast<u32>(slot) : 0;
     const u32 src_off = g_game_surface.slot_offset[sidx];
@@ -1558,6 +1563,13 @@ void RunVicBlit(s32 slot)
                 {
                     /* the HOME menu streams too (home_menu = 1) */
                     break;
+                }
+                if (!HostThreads_Wanted(HostThread_Video))
+                {
+                    /* the room was closed; nothing is set up yet, so the next one starts from here again */
+                    g_blit_done.store(false);
+                    g_rearm.store(true);
+                    return;
                 }
                 os::SleepThread(TimeSpan::FromMilliSeconds(500));
             }
@@ -5828,7 +5840,8 @@ StreamEnd TryNvencStream(::ams::svc::Handle dbg, u64 slot_base, u32 vfd, u32 nvm
 void VicWorkerThread(void *)
 {
     bool ui_started = false;
-    for (;;)
+    /* it leaves only from here: while RunVicBlit runs, the engines or their memory may be ours */
+    while (HostThreads_Stay(HostThread_Video))
     {
         os::SleepThread(TimeSpan::FromMilliSeconds(200));
         /* with home_menu = 1 the engines do not wait for the
@@ -5840,7 +5853,7 @@ void VicWorkerThread(void *)
             LogLine("live: home_menu - starting without waiting for a game");
             g_last_slot = 0;
             RunVicBlit(0);
-            while (g_rearm.exchange(false))
+            while (HostThreads_Wanted(HostThread_Video) && g_rearm.exchange(false))
             {
                 RunVicBlit(g_last_slot);
             }
@@ -5851,7 +5864,7 @@ void VicWorkerThread(void *)
             g_last_slot = slot;
             RunVicBlit(slot);
         }
-        while (g_rearm.exchange(false))
+        while (HostThreads_Wanted(HostThread_Video) && g_rearm.exchange(false))
         {
             RunVicBlit(g_last_slot);
         }
@@ -5868,12 +5881,22 @@ void StartVicWorker()
      * blocks on binder calls we never get scheduled to answer. Below it,
      * IPC preempts us the moment a request arrives and the worker simply
      * uses what is left. */
-    const s32 worker_prio = os::GetThreadPriority(os::GetCurrentThread()) + 4;
-    NXRP_ABORT_UNLESS(os::CreateThread(std::addressof(g_vic_thread), VicWorkerThread, nullptr, g_vic_stack,
-                                       sizeof(g_vic_stack), worker_prio));
-    os::SetThreadNamePointer(std::addressof(g_vic_thread), "applet-mitm.VIC");
-    os::StartThread(std::addressof(g_vic_thread));
-    LogLine("VIC worker started");
+    static s32 s_worker_prio;
+    s_worker_prio = os::GetThreadPriority(os::GetCurrentThread()) + 4;
+    HostThreads_DefineOs(
+        HostThread_Video,
+        [] {
+            if (R_FAILED(os::CreateThread(std::addressof(g_vic_thread), VicWorkerThread, nullptr, g_vic_stack,
+                                          sizeof(g_vic_stack), s_worker_prio)))
+            {
+                return false;
+            }
+            os::SetThreadNamePointer(std::addressof(g_vic_thread), "applet-mitm.VIC");
+            os::StartThread(std::addressof(g_vic_thread));
+            return true;
+        },
+        [] { return os::TryWaitThread(std::addressof(g_vic_thread)); },
+        [] { os::DestroyThread(std::addressof(g_vic_thread)); });
 }
 
 void RequestVicBlit(s32 slot)

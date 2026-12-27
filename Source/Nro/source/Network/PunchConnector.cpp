@@ -645,12 +645,9 @@ void RunSession(int s, const std::string &via, const sockaddr_in &server)
 std::string ThroughServer(sockaddr_in server, const std::string &id, const std::string &pw, const std::function<bool()> &answered)
 {
     const uint16_t localPort = (uint16_t)(20000 + (int)(armGetSystemTick() % 40000));
-    if (server.sin_family == 0 && !g_serverName.empty())
+    if (server.sin_family == 0)
         return std::string("Couldn't look up the server name '" + g_serverName +
                     "'. Check the connection and the server address in Settings.");
-    if (server.sin_family == 0)
-        return std::string(
-            "No Switch answered on this network, and the server address isn't valid. Use an IP address or a name, like play.nxremoteplay.com or 203.0.113.5:7921.");
 
     // 1. wake the console
     Say("Waking the Switch...");
@@ -865,6 +862,8 @@ void Worker(sockaddr_in server, std::string id, std::string pw, bool tryLan)
         return true;
     };
 
+    // Only a server of the user's own; without one the code is enough.
+    const bool haveServer = server.sin_family != 0;
     // A server given by NAME is resolved first, here on the worker thread (never on the UI thread); if the lookup
     // fails the same-network search below still runs and the server step reports the lookup failure.
     if (!g_serverName.empty())
@@ -901,7 +900,15 @@ void Worker(sockaddr_in server, std::string id, std::string pw, bool tryLan)
     }
     if (enterDirect(3500))
         return;
-    // Nobody answered the code directly (a console on its own, or an older app): the server introduces them, as before.
+    static const char *const Blocked = "Couldn't connect to the Switch. The network in use may be blocking direct connections - try a different network or mobile data.";
+    static const char *const Nobody = "Nobody answered that ID and password. Check them, and that the room is open on the other side.";
+    if (!haveServer)
+    {
+        Say("Waiting for the Switch to respond...");
+        if (unreachable || !enterDirect(12000))
+            Fail(unreachable ? Blocked : Nobody);
+        return;
+    }
     Say("Contacting the server...");
     const std::string why = ThroughServer(server, id, pw, answered);
     if (why.empty() || Cancelled())
@@ -910,10 +917,7 @@ void Worker(sockaddr_in server, std::string id, std::string pw, bool tryLan)
     // A direct answer is still possible, and the only way when the server is down.
     if (!enterDirect(why.rfind("No console is registered", 0) == 0 ? 5000 : 8000))
         // Without the server, the direct attempt is what knows best; and nobody can say whether that room exists, so the server is not what to blame.
-        Fail(unreachable ? "Couldn't connect to the Switch. The network in use may be blocking direct connections - try a different network or mobile data."
-             : why.rfind("Couldn't reach the server", 0) == 0 || why.rfind("Couldn't look up", 0) == 0 || why.rfind("No Switch answered", 0) == 0
-                 ? "Nobody answered that ID and password. Check them, and that the room is open on the other side."
-                 : why);
+        Fail(unreachable ? Blocked : why.rfind("Couldn't reach the server", 0) == 0 || why.rfind("Couldn't look up", 0) == 0 ? Nobody : why);
 }
 
 void JoinWorker()
@@ -948,8 +952,7 @@ void Connect(const std::string &serverHost, uint16_t serverPort, const std::stri
     g_lastSticks[0] = 1 << 30;
     ConnectorMedia::NewSession(); // forget the previous session's last picture (video or still)
 
-    // The server is optional now: the LAN search in Worker needs none. A bad/missing server
-    // address only matters if the LAN search finds nobody (Worker fails then).
+    // An empty host = no server: the LAN search and the code need none.
     sockaddr_in server{};
     g_serverName.clear();
     if (!ResolveIPv4(serverHost, serverPort, server))

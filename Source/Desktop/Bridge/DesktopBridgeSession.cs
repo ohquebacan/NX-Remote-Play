@@ -19,7 +19,7 @@ internal sealed class DesktopBridgeSession : IAsyncDisposable
 {
     readonly IBridgeHostSource source;
     readonly StreamManager local;
-    readonly IBridgeOwnerClient signal;
+    readonly IBridgeOwnerClient? signal;   // null = no server
     readonly BridgeSignalingClient? https;
     readonly NativeForwarder native;
     readonly NativeLanDiscovery lan;
@@ -48,7 +48,7 @@ internal sealed class DesktopBridgeSession : IAsyncDisposable
     internal event Action<string>? Status;
     internal bool Online => Volatile.Read(ref online) && DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() < Interlocked.Read(ref expires);
     // Guests can join: through the server, or directly (on this network or through the public ones) while the console's picture arrives.
-    internal bool Available => Online || directo is not null && !cancel.IsCancellationRequested && Environment.TickCount64 - Interlocked.Read(ref lastMedia) <= 5000;
+    internal bool Available => Online || (directo is not null || signal is null) && !cancel.IsCancellationRequested && Environment.TickCount64 - Interlocked.Read(ref lastMedia) <= 5000;
     internal bool DirectReady => directo?.Listo == true;
     internal bool HasNative => native.ViewerCount != 0;
     // Remote viewers connected right now (native and browser together, at most ViewerLimits.MaxRemoteViewers).
@@ -57,15 +57,16 @@ internal sealed class DesktopBridgeSession : IAsyncDisposable
     internal DesktopBridgeSession(IBridgeHostSource source, StreamManager local, string server,
         IPAddress advertisedAddress, RTCConfiguration ice, CancellationToken lifetime, string? certificatePin = null, int lanPort = 9913, int udpmPort = UdpmViewerPlace.DefaultPort)
     {
-        bool owned = source.SupportsDelegation && source.SupportsOwnerProof, direct = Program.Options.DirectConnection;
-        if (!owned && !direct) throw new InvalidOperationException("Switch ownership recovery is not configured.");
+        // Without a server the room opens by itself: for this network, and for the internet when that is on.
+        bool owned = server.Length > 0 && source.SupportsDelegation && source.SupportsOwnerProof, direct = Program.Options.DirectConnection;
+        if (server.Length > 0 && !owned && !direct) throw new InvalidOperationException("Switch ownership recovery is not configured.");
         if (advertisedAddress.Equals(IPAddress.Any) || advertisedAddress.Equals(IPAddress.IPv6Any)) throw new ArgumentException("Missing bridge address.");
         this.source = source; this.local = local; this.ice = ice;
         cancel = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
         try
         {
             if (Uri.TryCreate(server, UriKind.Absolute, out var secure) && secure.Scheme == "https") signal = https = new BridgeSignalingClient(secure, certificatePin);
-            else signal = new NativeOwnerClient(server, source.RequestOwnerProof);
+            else if (server.Length > 0) signal = new NativeOwnerClient(server, source.RequestOwnerProof);
             Input = new BridgeInputArbiter(source, null, InputFlowLog.Open());
             viewers = new ViewerRegistry(source, Input);
             // The same UDP video as a console hosting itself: one native viewer at a time (negative port = TCP video only).
@@ -79,7 +80,7 @@ internal sealed class DesktopBridgeSession : IAsyncDisposable
             var address = new IPEndPoint(advertisedAddress, native.Endpoint.Port);
             string endpoint = new NativeBridgeRoute(address,
                 NativeBridgeRoute.HashPassword(source.SessionId, source.SessionPassword)).ToString();
-            if (owned) lease = new BridgeLease(signal, source.SessionId, "desktop-" + Guid.NewGuid().ToString("N"), endpoint, source.RequestOwnerProof, source.RequestDelegation);
+            if (owned) lease = new BridgeLease(signal!, source.SessionId, "desktop-" + Guid.NewGuid().ToString("N"), endpoint, source.RequestOwnerProof, source.RequestDelegation);
             local.OnMediaPacket += Publish;
             lastMedia = Environment.TickCount64;
             if (direct)
@@ -158,7 +159,7 @@ internal sealed class DesktopBridgeSession : IAsyncDisposable
         bool retrying = false;   // after a failure the message stays put until the bridge is up, instead of flashing between the two
         try
         {
-            if (lease is null) { if (DirectReady) Status?.Invoke("Bridge Mode • " + source.SessionId); await Task.Delay(Timeout.Infinite, cancel.Token); return; }
+            if (lease is null) { if (DirectReady || directo is null) Status?.Invoke("Bridge Mode • " + source.SessionId); await Task.Delay(Timeout.Infinite, cancel.Token); return; }
             while (!cancel.IsCancellationRequested)
             {
                 try
@@ -224,7 +225,7 @@ internal sealed class DesktopBridgeSession : IAsyncDisposable
             if (udpMapping is not null) await udpMapping.DisposeAsync();
             if (udpm is not null) await udpm.DisposeAsync();
             await viewers.DisposeAsync(); await Input.DisposeAsync();
-            signal.Dispose(); cancel.Dispose();
+            signal?.Dispose(); cancel.Dispose();
         }
     }
 }

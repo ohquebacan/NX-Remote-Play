@@ -17,6 +17,8 @@ extern "C"
     bool UnifiedLayersEligible(void);
     bool UnifiedLayersReadFrame(void *pixels, size_t capacity, uint64_t *elapsed_ns, uint64_t *capture_tick);
     void UnifiedLayersNoteFallback(void);
+    // Gives back the thread that helps with the copy. Called by the thread that reads the frames, when a stream ends.
+    void UnifiedLayersRelease(void);
 
 #ifdef __cplusplus
 }

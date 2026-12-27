@@ -27,7 +27,6 @@ internal sealed class Tunel : IAsyncDisposable
     const byte Toca = 1, Responde = 2, Elige = 3, Datagrama = 4, Tramo = 5, Recibido = 6, Cierra = 7, Latido = 8;
     const int Puertas = 256, TirosPorVuelta = 20, Trozo = 1150, VentanaRecibe = 2048;
     const long Silencio = 9000;
-    static readonly (string Host, int Puerto)[] Espejos = { ("stun.cloudflare.com", 3478), ("stun.l.google.com", 19302), ("stun.nextcloud.com", 3478), ("stun1.l.google.com", 19302), ("stun.sipgate.net", 3478) };
 
     readonly Socket s4; readonly Socket? s6;
     // Its two sockets, for a browser guest's door (PuertaWeb), which uses them instead of opening a tunnel.
@@ -107,7 +106,7 @@ internal sealed class Tunel : IAsyncDisposable
     {
         var numeros = new List<byte[]>(); var vistas = new List<IPEndPoint>();
         using var limite = CancellationTokenSource.CreateLinkedTokenSource(fin.Token); limite.CancelAfter(1800);
-        var envios = Espejos.Select(async e =>
+        var envios = ListaRedes.Actual.Espejos.Take(5).Select(async e =>
         {
             try
             {

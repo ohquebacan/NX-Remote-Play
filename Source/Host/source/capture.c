@@ -8,6 +8,7 @@
 #include "nxrp_source.h"
 #include "modes/defines.h"
 #include "modes/Viewers.h"
+#include "modes/HostThreads.h"
 #include "modes/UdpmVideo.h"
 #include <stdatomic.h>
 
@@ -267,7 +268,8 @@ static void AudioPumpThreadMain(void *arg)
     // (8KB) free of anything but small local variables and call frames.
     static u8 tempBuf[AbufSz];
 
-    while (true)
+    // With no game running grc keeps the call below until one plays something: a room closed meanwhile gets this thread back then.
+    while (HostThreads_Stay(HostThread_Audio))
     {
         u32 dataSize = 0;
         u64 timestamp = 0;
@@ -482,8 +484,9 @@ Result CaptureInitialize()
     R_RET_ON_FAIL(grcdServiceOpen(&grcdVideo));
     R_RET_ON_FAIL(grcdServiceOpen(&grcdAudio));
 
-    // Keep audio capture open for the lifetime of the host.
-    LaunchThread(&AudioPumpThread, AudioPumpThreadMain, NULL, AudioPumpStackArea, sizeof(AudioPumpStackArea), 0x2C);
+    // The grc sessions stay open for the lifetime of the host; the thread that reads the sound only runs while it can be heard.
+    HostThreads_Define(HostThread_Audio, &AudioPumpThread, AudioPumpThreadMain, AudioPumpStackArea, sizeof(AudioPumpStackArea),
+                       0x2C);
 
     return 0;
 }

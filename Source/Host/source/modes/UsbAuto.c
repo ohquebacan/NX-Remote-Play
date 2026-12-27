@@ -7,6 +7,7 @@
 #include "PunchWake.h"
 #include "ClientInput.h"
 #include "UsbControl.h"
+#include "HostThreads.h"
 
 // The desktop's USB video bitrate (kbps, 0 = Auto), defined in nxrp_video/applet_mitm_nv.cpp
 void NxrpSetUsbVideoKbps(u32 kbps);
@@ -22,7 +23,8 @@ static atomic_bool g_stop = false;
 static Thread g_thread;
 static u8 alignas(0x1000) g_stack[0x4000 + LOGGING_STACK_BOOST];
 static atomic_bool g_controls = false, g_readingControls = false;
-static atomic_bool g_usbRestarting = false; // USB is being stopped and started again: the watchdog must not ask for its state
+static atomic_bool g_usbRestarting = false; // USB is being stopped and started again: nobody must ask for its state
+static atomic_bool g_usbDown = false;       // and the last attempt to start it failed
 static Thread g_inputThread;
 static u8 alignas(0x1000) g_inputStack[0x4000 + LOGGING_STACK_BOOST];
 static u64 g_controlSession;
@@ -92,12 +94,16 @@ static const char *UsbStateName(int state)
     case 0:
         return "detached";
     case 1:
-        return "default";
+        return "attached";
     case 2:
-        return "address";
+        return "powered";
     case 3:
-        return "configured";
+        return "default";
     case 4:
+        return "address";
+    case 5:
+        return "configured";
+    case 6:
         return "suspended";
     default:
         return "unknown";
@@ -201,8 +207,8 @@ static void OmmPolicyThread(void *arg)
     }
 }
 
-// The system's threads are nearly used up on a console with several modules, so a thread that only a USB session needs is
-// created by the first one that does. It stays afterwards. False when the system has none left: nothing is taken down for it.
+// This one is only needed by a session that asks for the docked picture and is created by the first that does. It stays
+// afterwards (the others that come and go: HostThreads.h). False when the system has none left: nothing is taken down for it.
 static bool StartLate(Thread *t, ThreadFunc f, void *stack, size_t stackSize, const char *what)
 {
     if (t->handle != INVALID_HANDLE)
@@ -247,23 +253,16 @@ static int UsbScreenState(void)
     return result;
 }
 
-// Runs on the USB input thread (wakes every 10-50 ms), and on the USB thread until the first host starts that one: bus state changes, a USB thread stuck in one step,
+// Runs on the USB input thread (wakes every 10-50 ms), and on the USB thread until the first host starts that one: a USB thread stuck in one step,
 // the screen switching on/off during a session, and a once-a-minute session heartbeat.
 static void UsbWatchdog(void)
 {
     static u64 lastPoll, lastBacklight, lastBeat, reportedTick;
-    static int lastState = -1, reportedMark;
+    static int reportedMark;
     const u64 now = svcGetSystemTick();
     if (now - lastPoll < armNsToTicks(1000000000ULL))
         return;
     lastPoll = now;
-
-    UsbState state;
-    if (!atomic_load(&g_usbRestarting) && R_SUCCEEDED(usbDsGetState(&state)) && (int)state != lastState)
-    {
-        UsbSay("bus state %s -> %s", lastState < 0 ? "start" : UsbStateName(lastState), UsbStateName((int)state));
-        lastState = (int)state;
-    }
 
     static const int marks[] = {3, 10, 30, 60, 120, 300};
     const int stage = atomic_load(&g_stage);
@@ -350,7 +349,7 @@ static bool SendOwnerReply(void)
 static void UsbInputThread(void *arg)
 {
     (void)arg;
-    while (true)
+    while (HostThreads_Stay(HostThread_UsbInput))
     {
         UsbWatchdog();
         if (!atomic_load(&g_controls))
@@ -573,7 +572,7 @@ static void Reject(void)
 static void UsbRecoverIfFenced(void)
 {
     static u64 lastAttempt;
-    static bool down;
+    const bool down = atomic_load(&g_usbDown);
     if (!down && !usbSerialFenced())
         return;
     const u64 now = svcGetSystemTick();
@@ -585,14 +584,45 @@ static void UsbRecoverIfFenced(void)
     {
         UsbSay("a USB transfer fault closed the connection; starting USB again");
         UsbStreamingExit();
-        down = true;
+        atomic_store(&g_usbDown, true);
         svcSleepThread(500000000ULL);
     }
     const Result rc = UsbStreamingInitialize();
-    down = R_FAILED(rc);
+    atomic_store(&g_usbDown, R_FAILED(rc));
     atomic_store(&g_usbRestarting, false);
-    UsbSay(down ? "USB could not be started again (rc=0x%x); trying again in 10 s" : "USB started again (rc=0x%x); ready for a host",
+    UsbSay(R_FAILED(rc) ? "USB could not be started again (rc=0x%x); trying again in 10 s" : "USB started again (rc=0x%x); ready for a host",
            (unsigned)rc);
+}
+
+bool UsbAuto_HostAttached(void)
+{
+    static u64 lastLook, lastSeen;
+    static int lastState = -1;
+    static bool host;
+    const u64 now = svcGetSystemTick();
+    if (now - lastLook >= armNsToTicks(250000000ULL))
+    {
+        lastLook = now;
+        UsbState state;
+        if (!atomic_load(&g_usbRestarting) && R_SUCCEEDED(usbDsGetState(&state)))
+        {
+            if ((int)state != lastState)
+            {
+                UsbSay("bus state %s -> %s", lastState < 0 ? "start" : UsbStateName(lastState), UsbStateName((int)state));
+                lastState = (int)state;
+            }
+            // only a computer gets as far as configuring us; a charger never does, and one that went to sleep is still there
+            if (state == UsbState_Configured)
+                host = true;
+            else if (state == UsbState_Detached)
+                host = false;
+        }
+        if (host)
+            lastSeen = now;
+    }
+    // A fault is repaired by the USB thread, so it has to stay (or come back) for that.
+    return atomic_load(&g_active) || atomic_load(&g_usbRestarting) || atomic_load(&g_usbDown) || usbSerialFenced() ||
+           (lastSeen && now - lastSeen < armNsToTicks(10000000000ULL));
 }
 
 static void UsbAutoThread(void *arg)
@@ -600,7 +630,7 @@ static void UsbAutoThread(void *arg)
     (void)arg;
     u32 helloFailures = 0;
     u64 helloFirstFailure = 0;
-    while (true)
+    while (HostThreads_Stay(HostThread_Usb))
     {
         UsbRecoverIfFenced();
         UsbStage(UsbStage_Hello);
@@ -612,13 +642,14 @@ static void UsbAutoThread(void *arg)
                 helloFirstFailure = svcGetSystemTick();
                 UsbSay("no USB host is reading yet (hello not accepted); this is normal without a cable");
             }
-            if (g_inputThread.handle == INVALID_HANDLE)
+            if (!HostThreads_Running(HostThread_UsbInput))
                 UsbWatchdog();
             svcSleepThread(100000000ULL);
             continue;
         }
-        if (!StartLate(&g_inputThread, UsbInputThread, g_inputStack, sizeof(g_inputStack), "USB controls"))
+        if (!HostThreads_OpenUsbSession())
         {
+            UsbSay("a USB host asked for a session, but the system has too few threads left for it");
             svcSleepThread(1000000000ULL);
             continue;
         }
@@ -828,5 +859,6 @@ void UsbAuto_Start(void)
     {
         return;
     }
-    LaunchThread(&g_thread, UsbAutoThread, NULL, g_stack, sizeof(g_stack), 0x2C);
+    HostThreads_Define(HostThread_UsbInput, &g_inputThread, UsbInputThread, g_inputStack, sizeof(g_inputStack), 0x2C);
+    HostThreads_Define(HostThread_Usb, &g_thread, UsbAutoThread, g_stack, sizeof(g_stack), 0x2C);
 }

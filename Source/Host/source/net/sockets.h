@@ -34,6 +34,13 @@ typedef enum
     SocketAcceptError_Fail,
 } SocketAcceptResult;
 
+// The same without waiting: starts a call, and says whether it was taken (1), not yet (0) or never (-1).
+int SocketTcpStart(u32 address, u16 port);
+int SocketTcpStarted(int socket);
+
+// The address on the other end of a connection, whatever kind it is (a tunnel of modes/Directo.h has no bsd socket).
+bool SocketPeer(int socket, struct sockaddr_in *peer);
+
 SocketAcceptResult SocketTcpAccept(int listenerHandle, int *outAccepted, struct sockaddr *addr, socklen_t *addrlen);
 
 // Closes a socket and resets its handle to SOCKET_INVALID

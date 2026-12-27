@@ -1,5 +1,6 @@
 #include "con_manager.hpp"
 #include "udp_manager.hpp"
+#include "../modes/HostThreads.h"
 #include <mutex>
 #include <array>
 
@@ -382,12 +383,7 @@ static void StartMirrorThread()
     if (g_mirrorThreadStarted)
         return;
     g_mirrorThreadStarted = true;
-    Result rc = threadCreate(&g_mirrorThread, MirrorThread, NULL, g_mirrorStack, sizeof(g_mirrorStack), 0x30, 3);
-    if (R_SUCCEEDED(rc))
-        rc = threadStart(&g_mirrorThread);
-    char msg[64];
-    snprintf(msg, sizeof(msg), "LocalMirror: thread start rc=0x%x", (unsigned)rc);
-    printToFile(msg);
+    HostThreads_Define(HostThread_Mirror, &g_mirrorThread, MirrorThread, g_mirrorStack, sizeof(g_mirrorStack), 0x30);
 }
 
 // liteSlot/remoteSlot < 0 on both = automatic order.
@@ -700,6 +696,28 @@ static void MirrorThread(void *)
 
     while (true)
     {
+        if (!HostThreads_Stay(HostThread_Mirror))
+        {
+            // Nobody is connected and the room is closed: the console's controls are its own again.
+            mutexLock(&pkgMutex);
+            g_mirrorReady = false;
+            g_dockMirror = false;
+            if (!AnyRemoteOn())
+            {
+                g_litePos = 0;
+                g_liteNoPlace = false;
+            }
+            if (g_orderMode)
+                SetOrderModeLocked(false);
+            else
+                ApplyPlanLocked();
+            g_orderPollTick = 0;
+            mutexUnlock(&pkgMutex);
+            close_udp_input();
+            if (ommOpen)
+                serviceClose(&omm);
+            return;
+        }
         ServiceUdpAndButtons();
         const u64 pollNow = svcGetSystemTick();
         if (g_pmReady && (g_orderPollTick == 0 || armTicksToNs(pollNow - g_orderPollTick) >= ORDER_POLL_NS))

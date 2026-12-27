@@ -319,6 +319,22 @@ void Viewers_MarkThreadStarted(Viewer *v)
 {
     v->threadStarted = true;
 }
+// The system counts a thread until it is joined, and these were joined only when somebody else took the place.
+// A reserved place is not touched: its thread is about to be created. A control place no longer needs the thread that let it in.
+void Viewers_ReapThreads(void)
+{
+    mutexLock(&g_gate);
+    for (int i = 0; i < VIEWER_MAX; i++)
+    {
+        Viewer *v = &g_viewers[i];
+        if ((v->reserved && !v->control) || !v->threadStarted || v->thread.handle == INVALID_HANDLE ||
+            R_FAILED(svcWaitSynchronizationSingle(v->thread.handle, 0)))
+            continue;
+        JoinThread(&v->thread);
+        v->threadStarted = false;
+    }
+    mutexUnlock(&g_gate);
+}
 int Viewers_Max(void)
 {
     return g_max;
@@ -923,6 +939,26 @@ bool Viewers_Busy(void)
     return busy;
 }
 
+bool Viewers_UsbActive(void)
+{
+    mutexLock(&g_gate);
+    const bool active = g_usbActive;
+    mutexUnlock(&g_gate);
+    return active;
+}
+
+bool Viewers_Kicked(const Viewer *v)
+{
+    return v->kick;
+}
+
+void Viewers_SetKind(Viewer *v, ViewerKind kind)
+{
+    mutexLock(&g_gate);
+    v->kind = kind;
+    mutexUnlock(&g_gate);
+}
+
 int Viewers_Count(void)
 {
     int used = 0;
@@ -952,9 +988,8 @@ static u64 NowNs(void)
 // The address (host byte order) on the other end of this connection, 0 when it cannot be read.
 static u32 OriginOf(int socket)
 {
-    struct sockaddr_in peer = {0};
-    socklen_t length = sizeof(peer);
-    return bsdGetPeerName(socket, (struct sockaddr *)&peer, &length) == 0 ? ntohl(peer.sin_addr.s_addr) : 0;
+    struct sockaddr_in peer;
+    return SocketPeer(socket, &peer) ? ntohl(peer.sin_addr.s_addr) : 0;
 }
 
 // ---- permissions (net/viewer_permissions.h) --------------------------------------------------------------

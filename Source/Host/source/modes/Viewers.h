@@ -38,6 +38,9 @@ void Viewers_PunchPhaseDone(Viewer *v); // the punch attempt got its peer (or ga
 bool Viewers_PunchWaiting(void);        // some punch attempt is still waiting for a connector
 bool Viewers_Busy(void);                // somebody is in (network or USB), or a place is waiting for them
 int Viewers_Count(void);                // places in use (waiting + streaming)
+bool Viewers_UsbActive(void);           // a computer on the cable has the picture
+bool Viewers_Kicked(const Viewer *v);   // its session has to end
+void Viewers_SetKind(Viewer *v, ViewerKind kind); // a guest from the mailbox may turn out to be on this network
 int Viewers_Slot(const Viewer *v);
 
 // ---- who is connected --------------------------------------------------------------------------------------
@@ -71,6 +74,8 @@ void *Viewers_StackBase(Viewer *v);
 u32 Viewers_StackSize(void);
 bool Viewers_ThreadStarted(const Viewer *v);
 void Viewers_MarkThreadStarted(Viewer *v);
+// Gives back the threads of the viewers that left. Called every 100 ms (HostThreads_Tick).
+void Viewers_ReapThreads(void);
 
 // ---- streaming ------------------------------------------------------------------------------------
 // Call once the handshake succeeds; batching and audio codec follow the request.

@@ -3,10 +3,12 @@
 
 #include <algorithm>
 #include <arpa/inet.h>
+#include <cstdio>
 #include <cstring>
 #include <ctime>
 #include <errno.h>
 #include <fcntl.h>
+#include <mutex>
 #include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -472,24 +474,58 @@ static std::string Evento(const std::string &buzon, const Bytes &carta, int64_t 
     return salida;
 }
 
-// The computer's side keeps all eight open; one in common is enough. The later ones start only if the first have not brought an answer.
+#ifndef REDES_SD
+#define REDES_SD "sdmc:"
+#endif
+static std::mutex g_listaTurno;
+static std::string LeeArchivo()
+{
+    std::string s;
+    if (FILE *f = fopen(REDES_SD REDES_PATH, "rb"))
+    {
+        s.resize(REDES_FILE_MAX + 1);
+        s.resize(fread(s.data(), 1, s.size(), f));
+        fclose(f);
+    }
+    return s;
+}
+ListaRedes Lista()
+{
+    std::lock_guard<std::mutex> l(g_listaTurno);
+    const std::string s = LeeArchivo();
+    ListaRedes lista;
+    Redes_Read(&lista, s.data(), s.size());
+    return lista;
+}
+bool GuardaLista(const std::string &texto)
+{
+    ListaRedes lista;
+    if (!Redes_Read(&lista, texto.data(), texto.size()))
+        return false;
+    std::lock_guard<std::mutex> l(g_listaTurno);
+    if (LeeArchivo() == texto)
+        return true;
+    // Written in one go over the old one: a file cut short has no last line and is not used.
+    FILE *f = fopen(REDES_SD REDES_PATH, "wb");
+    if (!f)
+        return false;
+    const bool bien = fwrite(texto.data(), 1, texto.size(), f) == texto.size();
+    return fclose(f) == 0 && bien;
+}
+
+// The other side keeps some of them open; one in common is enough. The later ones start only if the first have not brought an answer.
 Redes::Redes(const std::string &buzon, Registro log) : buzon(buzon), log(std::move(log)), desde(AhoraUs() / 1000)
 {
-    static const struct
+    const ListaRedes lista = Lista();
+    // The console is in the first MQTT ones; a computer, in all of them.
+    for (int i = 0; i < REDES_PER_KIND; i++)
     {
-        const char *servidor;
-        uint16_t puerto;
-        const char *ruta;
-        bool mqtt;
-        int retraso;
-    } Conocidas[] = {
-        {"broker.emqx.io", 8084, "/mqtt", true, 0},       {"nos.lol", 443, "/", false, 0},
-        {"broker.hivemq.com", 8884, "/mqtt", true, 0},    {"relay.primal.net", 443, "/", false, 1500},
-        {"test.mosquitto.org", 8081, "/mqtt", true, 1500}, {"offchain.pub", 443, "/", false, 3000},
-        {"nostr.mom", 443, "/", false, 3000},             {"relay.damus.io", 443, "/", false, 3000},
-    };
-    for (const auto &c : Conocidas)
-        redes.push_back(std::make_unique<Red>(c.servidor, c.puerto, c.ruta, c.mqtt, desde + c.retraso));
+        const int retraso = i == 0 ? 0 : i == 1 ? 1500 : 3000;
+        if (i < lista.mqtts)
+            redes.push_back(std::make_unique<Red>(lista.mqtt[i].servidor, lista.mqtt[i].seguro, lista.mqtt[i].ruta, true, desde + (i < 2 ? 0 : 1500)));
+        if (i < lista.nostrs && i < 5)
+            redes.push_back(std::make_unique<Red>(lista.nostr[i].servidor, lista.nostr[i].seguro, lista.nostr[i].ruta, false, desde + retraso));
+    }
 }
 Redes::~Redes() = default;
 int64_t Redes::Hora() const

@@ -14,6 +14,7 @@
 #define NX_EINPROGRESS 115
 
 #include "../modes/modes.h"
+#include "../modes/Directo.h"
 #include "../capture.h"
 
 // Forward-declared: real definition (and the PollResult enum) is further down this file,
@@ -27,6 +28,30 @@ typedef enum
     PollResult_Other
 } PollResult;
 static PollResult PollSocket(int socket, int timeoutMs);
+
+// A connection is a bsd socket or a tunnel with a guest from the internet; only these know which.
+static ssize_t Send(int socket, const void *data, size_t size)
+{
+    return Directo_Es(socket) ? Directo_Envia(socket, data, size) : bsdSend(socket, data, size, MSG_DONTWAIT);
+}
+static int Poll(struct pollfd *p, int timeoutMs)
+{
+    if (!Directo_Es(p->fd))
+        return bsdPoll(p, 1, timeoutMs);
+    p->revents = (short)Directo_Espera(p->fd, p->events, timeoutMs);
+    return p->revents ? 1 : 0;
+}
+bool SocketPeer(int socket, struct sockaddr_in *peer)
+{
+    memset(peer, 0, sizeof(*peer));
+    if (Directo_Es(socket))
+    {
+        *peer = Directo_Lejos(socket);
+        return peer->sin_addr.s_addr != 0;
+    }
+    socklen_t length = sizeof(*peer);
+    return bsdGetPeerName(socket, (struct sockaddr *)peer, &length) == 0;
+}
 
 // We want to statically allocate all socketing resources to avoid heap fragmentation
 // This means we use the bsd service API directly instead of the libnx wrapper
@@ -168,7 +193,10 @@ void SocketClose(int *socket)
 {
     if (*socket != SOCKET_INVALID)
     {
-        bsdClose(*socket);
+        if (Directo_Es(*socket))
+            Directo_Cierra(*socket);
+        else
+            bsdClose(*socket);
         *socket = SOCKET_INVALID;
     }
 }
@@ -182,9 +210,10 @@ int SocketUdp()
 // the old bsd socket silently stops delivering (sends "succeed", nothing arrives) and nothing
 // recreated it except the TCP-accept NetDown hack - so all diagnostics went dark until reboot.
 
-// hostname support (default server is nxremoteplay.com). The sysmodule uses raw bsd
+// hostname support. The sysmodule uses raw bsd
 // sockets (no sfdnsres), so resolve with a minimal DNS A-record query over UDP, trying the
-// console's own DNS servers (nifm) then 1.1.1.1 / 8.8.8.8. Results are cached for 5 minutes;
+// console's own DNS servers (nifm) then 1.1.1.1 / 8.8.8.8. Several threads ask, so the cache has a turn of its own, which is
+// never held while waiting for an answer. Results are cached for 5 minutes;
 // a stale cached address is reused if a refresh fails. Literal IPv4 addresses bypass all of this.
 // Blocking, bounded (<= ~1s per server); call only from background threads. Returns the address
 // in network byte order, or INADDR_NONE.
@@ -196,12 +225,27 @@ u32 SocketResolveHostV4(const char *host)
     if (literal != INADDR_NONE)
         return literal;
 
-    static char cacheName[64];
-    static u32 cacheAddr = INADDR_NONE;
-    static u64 cacheTick;
+    static struct
+    {
+        char name[64];
+        u32 address;
+        u64 tick;
+    } cache[8];
+    static Mutex cacheLock;
     const u64 now = armGetSystemTick();
-    if (cacheAddr != INADDR_NONE && strcmp(cacheName, host) == 0 && (now - cacheTick) < armGetSystemTickFreq() * 300ULL)
-        return cacheAddr;
+    u32 stale = INADDR_NONE;
+    mutexLock(&cacheLock);
+    for (unsigned i = 0; i < sizeof(cache) / sizeof(cache[0]); i++)
+        if (strcmp(cache[i].name, host) == 0)
+        {
+            stale = cache[i].address;
+            if (now - cache[i].tick < armGetSystemTickFreq() * 300ULL)
+            {
+                mutexUnlock(&cacheLock);
+                return stale;
+            }
+        }
+    mutexUnlock(&cacheLock);
 
     u32 servers[4];
     int nServers = 0;
@@ -303,17 +347,55 @@ u32 SocketResolveHostV4(const char *host)
         bsdClose(sock);
     }
 
-    if (result != INADDR_NONE)
+    if (result == INADDR_NONE)
+        return stale;
+    mutexLock(&cacheLock);
+    unsigned use = 0; // its own entry, or the oldest one
+    for (unsigned i = 0; i < sizeof(cache) / sizeof(cache[0]); i++)
     {
-        strncpy(cacheName, host, sizeof(cacheName) - 1);
-        cacheName[sizeof(cacheName) - 1] = 0;
-        cacheAddr = result;
-        cacheTick = now;
-        return result;
+        if (strcmp(cache[i].name, host) == 0)
+        {
+            use = i;
+            break;
+        }
+        if (cache[i].tick < cache[use].tick)
+            use = i;
     }
-    if (cacheAddr != INADDR_NONE && strcmp(cacheName, host) == 0)
-        return cacheAddr;
-    return INADDR_NONE;
+    strncpy(cache[use].name, host, sizeof(cache[use].name) - 1);
+    cache[use].name[sizeof(cache[use].name) - 1] = 0;
+    cache[use].address = result;
+    cache[use].tick = now;
+    mutexUnlock(&cacheLock);
+    return result;
+}
+
+int SocketTcpStart(u32 address, u16 port)
+{
+    struct sockaddr_in addr = {0};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(port);
+    addr.sin_addr.s_addr = address;
+    int socket = bsdSocket(AF_INET, SOCK_STREAM, 0);
+    if (socket < 0)
+        return SOCKET_INVALID;
+    if (!SocketMakeNonBlocking(socket) ||
+        (bsdConnect(socket, (struct sockaddr *)&addr, sizeof(addr)) == -1 && g_bsdErrno != NX_EINPROGRESS))
+        SocketClose(&socket);
+    return socket;
+}
+
+int SocketTcpStarted(int socket)
+{
+    struct pollfd p = {.fd = socket, .events = POLLOUT, .revents = 0};
+    if (bsdPoll(&p, 1, 0) == 0)
+        return 0;
+    int error = 0;
+    socklen_t length = sizeof(error);
+    if (bsdGetSockOpt(socket, SOL_SOCKET, SO_ERROR, &error, &length) == -1 || error != 0 || !(p.revents & POLLOUT))
+        return -1;
+    const int on = 1;
+    bsdSetSockOpt(socket, IPPROTO_TCP, TCP_NODELAY, &on, sizeof(on));
+    return 1;
 }
 
 int SocketTcpConnectFromPort(const char *ip, u16 port, u16 localPort)
@@ -475,7 +557,7 @@ static PollResult PollSocket(int socket, int timeoutMs)
     pollinfo.events = POLLOUT | POLLIN;
     pollinfo.revents = 0;
 
-    int rc = bsdPoll(&pollinfo, 1, timeoutMs);
+    int rc = Poll(&pollinfo, timeoutMs);
 
     if (rc > 0)
     {
@@ -511,7 +593,7 @@ static bool SocketSendAllImpl(int sock, const void *buffer, u32 size)
             return false;
         const u32 remaining = size - sent;
         const u32 chunk = remaining > 32768 ? 32768 : remaining;
-        const int res = bsdSend(sock, (const char *)buffer + sent, chunk, MSG_DONTWAIT);
+        const int res = (int)Send(sock, (const char *)buffer + sent, chunk);
         const int sendErrno = g_bsdErrno; // capture before a hook/log can issue BSD IPC
         if (res > 0)
         {
@@ -585,7 +667,7 @@ bool SocketSendMediaPaced(int socket, const void *buffer, u32 size, bool (*keepS
         if (chunk > size - sent || chunk > 4096u)
             break;
         const u64 sendBegin = svcGetSystemTick();
-        const int n = bsdSend(socket, (const u8 *)buffer + sent, chunk, MSG_DONTWAIT);
+        const int n = (int)Send(socket, (const u8 *)buffer + sent, chunk);
         const int error = g_bsdErrno;
         const u64 sendTime = armTicksToNs(svcGetSystemTick() - sendBegin);
         sendNs += sendTime;
@@ -604,7 +686,7 @@ bool SocketSendMediaPaced(int socket, const void *buffer, u32 size, bool (*keepS
         ++retries;
         struct pollfd pfd = {.fd = socket, .events = POLLOUT, .revents = 0};
         const u64 pollBegin = svcGetSystemTick();
-        const int ready = bsdPoll(&pfd, 1, 10);
+        const int ready = Poll(&pfd, 10);
         const u64 pollTime = armTicksToNs(svcGetSystemTick() - pollBegin);
         pollNs += pollTime;
         if (pollTime > maxPollNs)
@@ -629,7 +711,7 @@ bool SocketSendMediaPaced(int socket, const void *buffer, u32 size, bool (*keepS
 
 s32 SocketTryRecv(int socket, void *buffer, u32 size)
 {
-    ssize_t r = bsdRecv(socket, buffer, size, MSG_DONTWAIT);
+    ssize_t r = Directo_Es(socket) ? Directo_Recibe(socket, buffer, size) : bsdRecv(socket, buffer, size, MSG_DONTWAIT);
     // A zero-length recv on a nonzero request means the peer closed its send side.
     // Keep 0 reserved for EAGAIN so stream loops can distinguish an idle socket
     // from a disconnected one even when no video frames are being sent.

@@ -199,7 +199,8 @@ internal sealed class DesktopBrowserSession : IAsyncDisposable
     internal static string[] DiscoveryUrls(string rendezvous)
     {
         string host; int port;
-        if (Uri.TryCreate(rendezvous, UriKind.Absolute, out var uri) && uri.Scheme == "https") { host = uri.Host; port = 7921; }
+        if (rendezvous.Length == 0) (host, port) = Directo.ListaRedes.Actual.Espejos[0];
+        else if (Uri.TryCreate(rendezvous, UriKind.Absolute, out var uri) && uri.Scheme == "https") { host = uri.Host; port = 7921; }
         else
         {
             int separator = rendezvous.LastIndexOf(':');

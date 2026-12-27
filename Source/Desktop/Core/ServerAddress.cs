@@ -2,13 +2,12 @@ using System;
 
 namespace NxRemotePlay.Client.Core
 {
-    // Server selection: a toggle. ON = the default server (play.nxremoteplay.com, port 7921).
-    // OFF = the user's own server: any IPv4 address or DNS name with an optional ":port" (7921 when omitted), used
-    // exactly as typed. Same rules as the Switch side (server_config.h) and the Android app (Prefs.parseServerAddress).
+    // No server is needed: the devices find each other with the code (Directo/). Somebody who runs a rendezvous server of their own can add
+    // it: any IPv4 address or DNS name with an optional ":port" (7921 when omitted), used exactly as typed. Same rules as the Switch side
+    // (server_config.h).
     // The application only has to resolve the name (PunchSource does, with Dns.GetHostAddressesAsync).
     public static class ServerAddress
     {
-        public const string DefaultName = "play.nxremoteplay.com";
         public const int DefaultPort = 7921;
 
         // Validates "host[:port]". host is returned as typed. False if it is not a valid IPv4 address or DNS name.
@@ -49,20 +48,9 @@ namespace NxRemotePlay.Client.Core
             return true;
         }
 
-        public static bool IsDefault(string? text) =>
-            TryParse(text, out var h, out var p) && h.Equals(DefaultName, StringComparison.OrdinalIgnoreCase) && p == DefaultPort;
+        // The server to use right now: "host:port" with the explicit port, or "" when there is none.
+        public static string Effective(Options o) => UsesOwn(o) && TryParse(o.CustomServer, out var host, out var port) ? $"{host}:{port}" : "";
 
-        // The server to use right now: "host:port" with the explicit port.
-        public static string Effective(Options o)
-        {
-            var useDefault = o.UseDefaultServer ?? (string.IsNullOrWhiteSpace(o.LastRelayServer) || IsDefault(o.LastRelayServer));
-            var custom = !string.IsNullOrWhiteSpace(o.CustomServer) ? o.CustomServer
-                : (o.UseDefaultServer == null ? o.LastRelayServer : "");   // older settings stored only one server text
-            if (!useDefault && TryParse(custom, out var host, out var port)) return $"{host}:{port}";
-            return $"{DefaultName}:{DefaultPort}";
-        }
-
-        public static bool UsesDefault(Options o) =>
-            o.UseDefaultServer ?? (string.IsNullOrWhiteSpace(o.LastRelayServer) || IsDefault(o.LastRelayServer));
+        public static bool UsesOwn(Options o) => o.UseDefaultServer == false;
     }
 }

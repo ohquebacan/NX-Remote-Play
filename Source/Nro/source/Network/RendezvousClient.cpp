@@ -9,6 +9,10 @@
 #include <cstdio>
 #include <chrono>
 #include <sstream>
+#include <switch.h>
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <unistd.h>
 
 // Switch playback uses the TCP/UDPM connector.
 namespace Network::Rendezvous
@@ -44,6 +48,16 @@ void PollServerReachability()
 {
     if (!configLoaded)
         return;
+    if (serverHost.empty()) // no server: what counts is this console's own connection
+    {
+        const auto now = std::chrono::steady_clock::now();
+        if (now < nextReachabilityPingSend)
+            return;
+        nextReachabilityPingSend = now + std::chrono::milliseconds(2000);
+        const u32 address = (u32)gethostid();
+        serverReachable = address != 0 && address != INADDR_NONE && address != htonl(INADDR_LOOPBACK);
+        return;
+    }
     if (reachabilitySocket < 0)
     {
         reachabilitySocket = Transport::CreateUdpSocket();
@@ -94,7 +108,7 @@ bool LoadServerConfig()
 {
     configLoaded = false;
 
-    // The shared server file (same file, same parser as the sysmodule) wins; without one the built-in default applies.
+    // The shared server file (same file, same parser as the sysmodule); without one there is no server.
     ServerConfig cfg;
     ServerCfg_Defaults(&cfg);
     const std::string sharedPath = std::string(SDMC) + SERVERCFG_PATH;
@@ -148,7 +162,7 @@ namespace Connector
 void Connect(const std::string &id, const std::string &password)
 {
     // Pair with the configured server through the TCP hole-punch connector.
-    // (An unconfigured server is an empty host, which Punch::Connect reports as a bad address.)
+    // (Without one the host is empty, and Punch::Connect goes by the code alone.)
     Punch::Connect(configLoaded ? serverHost : std::string(), serverPort, id, password);
     return;
 }

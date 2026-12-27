@@ -4,6 +4,7 @@
 #include "applet_mitm_service.hpp"
 #include "applet_mitm_nv.hpp"
 #include "../nxrp_video.h"
+#include "../modes/HostThreads.h"
 
 namespace ams::mitm::applet
 {
@@ -144,6 +145,11 @@ void AppletWatchThread(void *)
 {
     for (;;)
     {
+        /* never while the memory is ours: nobody else would give it back in time */
+        if (!g_mapped && !HostThreads_Stay(HostThread_AppletWatch))
+        {
+            return;
+        }
         os::SleepThread(TimeSpan::FromMilliSeconds(20));
         if (g_applet_needs_memory.load(std::memory_order_relaxed))
         {
@@ -235,15 +241,23 @@ void PrepareForApplet(u32 applet_id)
 
 void StartAppletWatch()
 {
-    const s32 prio = os::GetThreadPriority(os::GetCurrentThread());
-    if (R_FAILED(os::CreateThread(std::addressof(g_watch_thread), AppletWatchThread, nullptr, g_watch_stack,
-                                  sizeof(g_watch_stack), prio)))
-    {
-        LogLine("donor: applet watch thread not created - opening a manual while streaming will crash it");
-        return;
-    }
-    os::SetThreadNamePointer(std::addressof(g_watch_thread), "applet-mitm.AppletWatch");
-    os::StartThread(std::addressof(g_watch_thread));
+    /* created when the room opens, by a thread that may not be one of libstratosphere's: the priority is taken here */
+    static s32 s_prio;
+    s_prio = os::GetThreadPriority(os::GetCurrentThread());
+    HostThreads_DefineOs(
+        HostThread_AppletWatch,
+        [] {
+            if (R_FAILED(os::CreateThread(std::addressof(g_watch_thread), AppletWatchThread, nullptr, g_watch_stack,
+                                          sizeof(g_watch_stack), s_prio)))
+            {
+                return false;
+            }
+            os::SetThreadNamePointer(std::addressof(g_watch_thread), "applet-mitm.AppletWatch");
+            os::StartThread(std::addressof(g_watch_thread));
+            return true;
+        },
+        [] { return os::TryWaitThread(std::addressof(g_watch_thread)); },
+        [] { os::DestroyThread(std::addressof(g_watch_thread)); });
 }
 
 void DonorAccept(u64 size, os::NativeHandle tmem)

@@ -149,13 +149,14 @@ internal sealed class PunchSource(string server, int port, string id, string pas
             }
             else if (directo is null || !await EnterDirect(directo, 3500))
             {
-                // Nobody answered the code directly (a console on its own, or an older app): the server introduces them, as before.
-                try { await ConnectThroughServer(); }
-                catch (Exception ex) when (directo is not null && !Cancellation.IsCancellationRequested && ex is IOException or SocketException or OperationCanceledException)
+                // Nobody answered the code yet: a server of the user's own may know that room.
+                try { if (server.Length > 0) await ConnectThroughServer(); else throw new OperationCanceledException(); }
+                catch (Exception ex) when ((directo is not null || server.Length == 0) && !Cancellation.IsCancellationRequested && ex is IOException or SocketException or OperationCanceledException)
                 {
                     client?.Dispose(); client = null;
                     // The server knows of no room with this code: a direct answer is still possible, but not worth a long wait.
                     bool known = ex is IOException;
+                    if (directo is null) throw new IOException("That Switch is not on this network.");
                     if (!await EnterDirect(directo, known ? 5000 : 12000))
                         throw directFailure ?? (known ? ex : new IOException("Nobody answered that ID and password."));
                 }

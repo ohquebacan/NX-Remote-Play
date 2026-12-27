@@ -1,5 +1,6 @@
 #pragma once
 #include "Directo.hpp"
+#include "../HostProtocol/network_list.h"
 
 // The public networks that pass the sealed letters (RedPublica.cs): MQTT and Nostr over secure WebSockets, all of them driven by one thread.
 namespace Network::Directo
@@ -9,6 +10,11 @@ int Azar(void *, unsigned char *b, size_t n);
 std::string Hex(const uint8_t *p, size_t n);
 std::string Base64(const uint8_t *p, size_t n);
 bool DeBase64(const std::string &s, Bytes &b);
+
+// The networks to use now: the list on the SD card, or the ones built in.
+ListaRedes Lista();
+// Keeps a list that was just downloaded, for this app and for the host module. False: it was not usable, and the one there stays.
+bool GuardaLista(const std::string &texto);
 
 struct Llegada
 {

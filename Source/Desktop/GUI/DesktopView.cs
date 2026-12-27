@@ -98,6 +98,7 @@ internal sealed partial class DesktopView : View
         Owner.OnExit += CancelLifetime;
         {
             UpdateCheck.Start();
+            Directo.ListaRedes.Busca();
             ServerAnnouncements.Start(lifetime.Token);
         }
     }
@@ -351,7 +352,8 @@ internal sealed partial class DesktopView : View
                 }, false);
                 return;
             }
-            if (!NxRemotePlay.Client.Core.ServerAddress.TryParse(server, out var serverHost, out int port))
+            string serverHost = ""; int port = 0;   // none: the code is enough
+            if (server.Length > 0 && !NxRemotePlay.Client.Core.ServerAddress.TryParse(server, out serverHost, out port))
                 throw new ArgumentException(L("Pon la dirección de tu servidor en Ajustes, Conexión.", "Set your server's address in Settings, Connection."));
             var address = new[] { serverHost, port.ToString() };
             Program.Options.LastRelayServer = server;
@@ -454,8 +456,8 @@ internal sealed partial class DesktopView : View
                     status = source.CanEnroll ? "USB Viewer: setting up bridge ownership (first time)" : "USB Viewer: connecting bridge";
                     bridgeStarting = Task.Run(async () =>
                     {
-                        // A console with no owner key yet gets one automatically the first time it is plugged in.
-                        try
+                        // Only for a server of the user's own: a console with no owner key yet gets one the first time it is plugged in.
+                        if (server.Length > 0) try
                         {
                         if (source.CanEnroll)
                             await OwnerKeyEnrollment.Run(source, server, token, text => Owner.PostAction(() => { if (generation == current && player is not null) status = text; }));
@@ -606,8 +608,8 @@ internal sealed partial class DesktopView : View
         if (!Program.Options.DesktopBrowserSharing || source is null || session is null || browserStarting is not null || browser is not null) return;
         bridgeLifetime ??= CancellationTokenSource.CreateLinkedTokenSource(session.Token);
         var (code, pass) = Codigo();
-        if (!usbSession && punch is { Console: { } console } first && Core.ServerAddress.TryParse(Program.Options.LastRelayServer, out var host, out int hostPort))
-            source = puestos = new OwnPlaces(first, console, token => new PunchSource(host, hostPort, code, pass,
+        if (!usbSession && punch is { Console: { } console } first)
+            source = puestos = new OwnPlaces(first, console, token => new PunchSource("", 0, code, pass,
                 new StreamingOptions(), token),
                 index => browser?.Viewers.Kick(index), bridgeLifetime.Token);
         browserStarting = DesktopBrowserSession.Start(source, code, pass, manager, Program.Options.DesktopBrowserPort,

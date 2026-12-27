@@ -3,3 +3,5 @@
 // Enumerate USB independently of the selected network mode. Capture starts
 // only after a client sends a valid NxRemotePlay request and claims the session gate.
 void UsbAuto_Start(void);
+// A computer (not a charger) is on the cable, or was until a moment ago. Asked by the watch thread every 100 ms.
+bool UsbAuto_HostAttached(void);

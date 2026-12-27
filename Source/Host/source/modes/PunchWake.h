@@ -32,4 +32,6 @@ void PunchWake_GetServer(char *out, size_t outSize);
 bool PunchWake_SetServer(const char *hostPort);
 
 void PunchWake_GetSnapshot(HostingSnapshot *out);
-void PunchWake_SetEnabled(bool enabled);
+// False: the console has too few threads left to open the room. It stays closed, a notice says why and the saved choice is kept.
+bool PunchWake_SetEnabled(bool enabled);
+void PunchWake_RoomRefused(void);

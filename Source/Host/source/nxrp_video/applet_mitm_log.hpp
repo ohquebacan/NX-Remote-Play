@@ -52,7 +52,7 @@ void SupportPools(const char *when);
 /* All system processes share one thread limit, and a console with several modules sits a few below it. A process that cannot
  * create a thread usually takes the console down, so our optional threads are only created while this many stay free. */
 constexpr u64 ThreadsLeftForTheSystem = 12;
-bool SystemThreadsToSpare(u32 wanted);
+bool SystemThreadsToSpare(u32 wanted, u64 leave = ThreadsLeftForTheSystem);
 
 /* An explicit abort drains pending diagnostics before showing the fatal screen.
  * Only once the log is open: sm::Initialize, before it, cannot use it. */

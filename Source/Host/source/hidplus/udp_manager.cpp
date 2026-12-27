@@ -87,6 +87,14 @@ static struct input_message cached_message = {0};
 static bool have_message = false, attempted = false, polled = false;
 static u64 last_attempt, last_poll, last_message;
 
+void close_udp_input(void)
+{
+    if (sockfd != -1)
+        bsdClose(sockfd);
+    sockfd = -1;
+    have_message = attempted = polled = false;
+}
+
 int poll_udp_input(struct input_message *buf)
 {
     const u64 now = svcGetSystemTick();

@@ -20,7 +20,7 @@ internal sealed partial class DesktopView
     static (string Icon, string Name, string Desc, string Title) About(int which) => which switch
     {
         0 => ("aj", L("General", "General"), L("Idioma, nombre y carpetas", "Language, name and folders"), L("GENERAL", "GENERAL")),
-        1 => ("usb", L("Conexión", "Connection"), L("USB y servidor", "USB and server"), L("CONEXIÓN", "CONNECTION")),
+        1 => ("usb", L("Conexión", "Connection"), L("USB e internet", "USB and internet"), L("CONEXIÓN", "CONNECTION")),
         2 => ("pad", L("Imagen y controles", "Picture and controls"), L("Calidad, sonido y mandos", "Quality, sound and controllers"), L("IMAGEN Y CONTROLES", "PICTURE AND CONTROLS")),
         3 => ("web", L("Navegador", "Browser"), L("Para iPhone, iPad y otros", "For iPhone, iPad and others"), L("NAVEGADOR", "BROWSER")),
         4 => ("chip", L("Avanzado", "Advanced"), L("Casi nunca hace falta", "Rarely needed"), L("AVANZADO", "ADVANCED")),
@@ -97,18 +97,18 @@ internal sealed partial class DesktopView
                 Choice(L("Qué recibes por USB", "What you get over USB"), L("Imagen y sonido es lo normal.", "Picture and sound is the usual choice.") + next, () => opt.Streaming.Kind, value => opt.Streaming.Kind = value,
                     kind => kind switch { StreamKind.Video => L("Solo imagen", "Picture only"), StreamKind.Audio => L("Solo sonido", "Sound only"), _ => L("Imagen y sonido", "Picture and sound") });
                 Toggle(L("Apagar la pantalla de la consola", "Turn off the console's screen"), L("Mientras juegas aquí. Si no vuelve, toca el botón de encendido de la consola.", "While you play here. If it stays dark, press the console's power button.") + next, () => opt.Streaming.TurnOffConsoleScreen, value => opt.Streaming.TurnOffConsoleScreen = value);
-                Toggle(L("Conectar sin servidor", "Connect without a server"), L("Los equipos se encuentran con el código por redes públicas. Si no lo logran, prueban con el servidor.", "The devices find each other with the code through public networks. If they can't, they try the server."), () => opt.DirectConnection, value =>
+                Toggle(L("Conectar por internet", "Connect over the internet"), L("Los equipos se encuentran con el código, por redes públicas. Apagado, solo en tu red.", "The devices find each other with the code, through public networks. Off: only on your network."), () => opt.DirectConnection, value =>
                 {
                     opt.DirectConnection = value;
-                    if (usbSession) ReconnectUsb(value ? L("Conexión sin servidor activada", "Connecting without a server is on") : L("Conexión sin servidor desactivada", "Connecting without a server is off"));
+                    if (usbSession) ReconnectUsb(value ? L("Conexión por internet activada", "Connecting over the internet is on") : L("Conexión por internet desactivada", "Connecting over the internet is off"));
                 });
-                Toggle(L("Usar el servidor de siempre", "Use the usual server"), L("Presenta a los dos equipos. El juego no pasa por él.", "It introduces the two devices. The game doesn't go through it."), () => ServerAddress.UsesDefault(opt), value =>
+                Toggle(L("Usar un servidor propio", "Use your own server"), L("No hace falta. Solo si tú o un amigo tienen uno.", "Not needed. Only if you or a friend run one."), () => ServerAddress.UsesOwn(opt), value =>
                 {
-                    opt.UseDefaultServer = value;
+                    opt.UseDefaultServer = !value;
                     server = ServerAddress.Effective(opt);
-                    if (!value && string.IsNullOrWhiteSpace(opt.CustomServer)) AskFor(Campo.Server, "", ApplyCustomServer);
+                    if (value && string.IsNullOrWhiteSpace(opt.CustomServer)) AskFor(Campo.Server, "", ApplyCustomServer);
                 });
-                items.Add(new(AboutField(Campo.Server).Title, L("Solo si tú o un amigo tienen uno propio. Se usa al apagar el de siempre.", "Only if you or a friend run one. Used when the usual one is off."),
+                items.Add(new(AboutField(Campo.Server).Title, L("Se usa cuando lo de arriba está encendido.", "Used when the switch above is on."),
                     Value: string.IsNullOrEmpty(opt.CustomServer) ? notSet : opt.CustomServer, Activate: () => AskFor(Campo.Server, opt.CustomServer ?? "", ApplyCustomServer)));
                 break;
             case 2:

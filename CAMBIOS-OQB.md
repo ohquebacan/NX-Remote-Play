@@ -108,7 +108,7 @@ La idea de encontrarse por redes públicas viene de [Trystero](https://github.co
 
 ## Android
 
-El APK es el oficial, sin cambios. El código de `Source/Android` ya tiene el logo nuevo, pero todavía no hay un APK armado con él.
+Desde la `+oqb.7` no se ofrece app de Android: el teléfono entra por la página del navegador, igual que un iPhone. `Source/Android` queda como estaba en el proyecto original, sin compilar.
 
 ## Nombre (`+oqb.4`)
 
@@ -122,3 +122,15 @@ El APK es el oficial, sin cambios. El código de `Source/Android` ya tiene el lo
 - `Source/Desktop/GUI/DesktopOqb.cs`, `DesktopAjustes.cs`, `Source/Desktop/Core/UpdateCheck.cs`: lo mismo en el inicio y en Ayuda de las apps de Mac y Windows; al tocarlo se abre su proyecto.
 - `Source/Rendezvous/Web/index.html`, `app.css`, `idioma.js`: su nombre es un enlace en la página del navegador.
 - El módulo de Switch es el mismo de la `+oqb.5`.
+
+## Sin servidor (`+oqb.7`)
+
+La consola ya no usa el servidor del proyecto original, y las apps tampoco lo tienen de respaldo. En Ajustes se puede poner uno propio.
+
+- `Source/Host/source/modes/Directo.c`, `Directo.h`, `Source/Host/source/net/Cifra.c`, `Cifra.h` (nuevos), `modes/PunchWake.c`, `net/server_config.h`: con la sala abierta, el módulo deja y lee mensajes cifrados en dos redes MQTT públicas, y abre una conexión directa y cifrada con cada invitado. No usa hilos nuevos.
+- `Source/Host/source/net/network_list.h` (nuevo, con copia en `Source/Nro/source/HostProtocol/`), `Source/Desktop/Directo/ListaRedes.cs` (nuevo), `Source/Rendezvous/Web/redes.txt` (nuevo) y `directo.js`: la lista de redes se publica junto a la página y se puede cambiar sin una versión nueva. Las apps la bajan al abrirse, y la de Switch la deja en `/config/nxremoteplay/networks.txt` para el módulo. Las que vienen dentro quedan de reserva.
+- `Source/Desktop/Sources/PunchSource.cs`, `Core/ServerAddress.cs`, `Bridge/DesktopBridgeSession.cs`, `Source/Nro/source/Network/PunchConnector.cpp`, `RendezvousClient.cpp`: sin servidor puesto, no se busca ninguno.
+
+### Menos hilos (`+oqb.7`)
+
+- `Source/Host/source/modes/HostThreads.c`, `HostThreads.h` (nuevos), `UsbAuto.c`, `PunchProbe.c`, `Viewers.c`, `nxrp_layers.cpp`, `nxrp_video/`: el módulo crea los hilos de transmitir al abrir la sala y los devuelve al cerrarla. Si no alcanzan, la sala no se abre y lo avisa, en vez de cerrar la consola.

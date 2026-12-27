@@ -59,7 +59,7 @@ bool serverPageFresh = true;
 // and starving the render loop enough to visibly lag hover/focus updates.
 bool g_hostingConnected = false;
 // The CURRENT server ("host:port"): filled from the sysmodule at startup (InitHost) and updated when Save succeeds.
-char g_serverDisplay[64] = "...";
+char g_serverDisplay[64] = ""; // the user's own server, "" = none
 
 
 // Number of patch files on the SD card, counted when the screen is opened.
@@ -654,7 +654,7 @@ void CabeceraRed(const char *title)
     const bool online = g_sala.module && g_sala.now.state == HostingState_Registered ? true
                         : g_sala.module && g_sala.now.state == HostingState_Error    ? false
                                                                                      : Network::Rendezvous::IsServerReachable();
-    Cabecera(title, online ? L("En línea", "Online") : L("Sin servidor", "No server"), online ? Verde : Dorado);
+    Cabecera(title, online ? L("En línea", "Online") : L("Sin internet", "No internet"), online ? Verde : Dorado);
 }
 void CabeceraSala(const char *title)
 {
@@ -665,7 +665,7 @@ void CabeceraSala(const char *title)
     else if (SalaAbierta())
         Cabecera(title, L("Sala abierta", "Room open"), Verde);
     else
-        Cabecera(title, g_sala.now.state == HostingState_Error ? L("Sin servidor", "No server") : L("Abriendo sala…", "Opening room…"), Dorado);
+        Cabecera(title, g_sala.now.state == HostingState_Error ? L("Sin internet", "No internet") : L("Abriendo sala…", "Opening room…"), Dorado);
 }
 std::string NombreDe(int slot)
 {
@@ -771,7 +771,7 @@ void RenderHome()
     } small[] = {
         {"hquien", L("Quiénes juegan", "Who's playing"), who.empty() ? L("Nadie por ahora", "Nobody right now") : who},
         {"hconfianza", L("Equipos de confianza", "Trusted devices"), L("Siempre pueden jugar", "They can always play")},
-        {"hajustes", L("Ajustes", "Settings"), update ? L("Hay una versión nueva", "There's a new version") : L("Tu nombre, servidor y versión", "Your name, server and version")},
+        {"hajustes", L("Ajustes", "Settings"), update ? L("Hay una versión nueva", "There's a new version") : L("Tu nombre, parches y versión", "Your name, patches and version")},
     };
     for (int i = 0; i < 3; ++i)
     {
@@ -1000,9 +1000,9 @@ void RenderHost()
     std::string note = L("El código aparece aquí al abrir la sala.", "The code shows up here when you open the room.");
     ImU32 noteColor = Gris;
     if (g_sala.module && g_sala.now.notice[0] && g_sala.now.noticeAgeSec < 30)
-        note = Tr(g_sala.now.notice), noteColor = Verde;
+        note = Tr(g_sala.now.notice), noteColor = on ? Verde : Dorado; // with the room closed it says why it did not open
     else if (open && g_sala.now.state == HostingState_Error)
-        note = L("No hay servidor: por ahora el código solo sirve en tu red.", "No server: for now the code only works on your network."), noteColor = Dorado;
+        note = L("Sin internet: por ahora el código solo sirve en tu red.", "No internet: for now the code only works on your network."), noteColor = Dorado;
     else if (open)
         note = AutoClose() ? L("Quien tenga el código controla tu consola. Tras 5 minutos sin nadie, se cierra sola.", "Whoever has the code controls your console. It closes after 5 minutes with nobody in.")
                            : L("Quien tenga el código controla tu consola. Queda abierta hasta que la cierres.", "Whoever has the code controls your console. It stays open until you close it."),
@@ -1235,37 +1235,31 @@ Zona Campo(const char *name, const std::string &title, const std::string &value,
 }
 void TemaServidor()
 {
-    static char shown[64] = "", custom[64] = "";
-    static bool useDefault = true;
+    static char custom[64] = "";
+    static bool own = false;
     static int result = 0; // 1 saved, -1 not valid, -2 not written
     const auto copy = [](char (&to)[64], const char *from) { std::snprintf(to, sizeof(to), "%s", from); };
     if (serverPageFresh)
     {
-        // The shared file is the truth: both programs apply it. An install without one starts from what the module uses.
+        // The shared file is the truth: both programs apply it.
         serverPageFresh = false;
         result = 0;
         ServerConfig cfg;
-        const bool haveFile = LoadServerConfigFile(cfg);
-        useDefault = cfg.useDefault;
+        LoadServerConfigFile(cfg);
+        own = cfg.useCustom;
         copy(custom, cfg.customServer);
-        copy(shown, cfg.defaultServer);
-        if (!haveFile && strchr(g_serverDisplay, ':') && strcasecmp(g_serverDisplay, SERVERCFG_BUILTIN_DEFAULT) != 0)
-        {
-            useDefault = false;
-            copy(custom, g_serverDisplay);
-        }
     }
-    Titulo(L("SERVIDOR", "SERVER"), L("Presenta a los dos equipos.", "It introduces the two devices."), L("El juego no pasa por él.", "The game doesn't go through it."), "router", 930, 112);
-    const Zona toggle = Campo("tservidor", L("Usar el de siempre", "Use the usual one"), shown, 330, useDefault ? Celeste : Gris);
-    Interruptor(1120, 355, useDefault);
+    Titulo(L("SERVIDOR", "SERVER"), L("No hace falta para jugar:", "You don't need one to play:"), L("los equipos se encuentran con el código.", "the devices find each other with the code."), "router", 930, 112);
+    const Zona toggle = Campo("tservidor", L("Usar un servidor propio", "Use your own server"), own ? L("Encendido", "On") : L("Apagado", "Off"), 330, own ? Celeste : Gris);
+    Interruptor(1120, 355, own);
     if (toggle.pressed)
     {
-        useDefault = !useDefault;
+        own = !own;
         result = 0;
     }
-    if (useDefault)
+    if (!own)
     {
-        Linea(L("Cámbialo solo si tú o un amigo tienen uno propio.", "Change it only if you or a friend run your own."), 630, 452, 16, 560, Gris);
+        Linea(L("Enciéndelo solo si tú o un amigo tienen uno.", "Turn it on only if you or a friend run one."), 630, 452, 16, 560, Gris);
         Linea(L("Los dos equipos deben usar el mismo.", "Both devices must use the same one."), 630, 478, 16, 560, Gris);
     }
     else if (Campo("tpropio", L("Tu servidor", "Your server"), custom[0] ? custom : L("Toca para escribir la dirección", "Tap to type the address"), 424, custom[0] ? Celeste : Gris).pressed)
@@ -1280,13 +1274,13 @@ void TemaServidor()
     if (Boton("tguardar", L("Guardar", "Save"), 910, 552, 300))
     {
         ServerConfig cfg;
-        LoadServerConfigFile(cfg); // keeps the file's "default=" line
-        std::string own;
-        const bool valid = NormalizeServerText(custom, own);
+        ServerCfg_Defaults(&cfg);
+        std::string typed;
+        const bool valid = NormalizeServerText(custom, typed);
         if (valid)
-            std::snprintf(cfg.customServer, sizeof(cfg.customServer), "%s", own.c_str());
-        result = !useDefault && !valid ? -1 : -2;
-        cfg.useDefault = useDefault;
+            std::snprintf(cfg.customServer, sizeof(cfg.customServer), "%s", typed.c_str());
+        result = own && !valid ? -1 : -2;
+        cfg.useCustom = own;
         if (result != -1 && SaveServerConfigFile(cfg))
         {
             // The file is the only place it is kept; a running module is told too, so that it changes right now.
@@ -1306,7 +1300,7 @@ void TemaServidor()
             std::snprintf(g_serverDisplay, sizeof(g_serverDisplay), "%s", effective.c_str());
             // This app's own use of the server (the online mark, joining) follows it at once.
             const auto colon = effective.rfind(':');
-            Network::Rendezvous::SetProbeServer(effective.substr(0, colon), (uint16_t)std::atoi(effective.c_str() + colon + 1));
+            Network::Rendezvous::SetProbeServer(effective.substr(0, colon == std::string::npos ? 0 : colon), colon == std::string::npos ? 0 : (uint16_t)std::atoi(effective.c_str() + colon + 1));
         }
     }
     if (result)
@@ -1323,7 +1317,6 @@ void RenderSettings()
     CabeceraRed(L("AJUSTES", "SETTINGS"));
 
     const std::string name = EffectiveViewerName();
-    const bool usual = strcasecmp(g_serverDisplay, SERVERCFG_BUILTIN_DEFAULT) == 0;
     const struct
     {
         const char *title;
@@ -1332,7 +1325,7 @@ void RenderSettings()
     } subjects[] = {
         {L("Tu nombre", "Your name"), name.empty() ? L("Sin nombre", "No name") : name, "tnombre"},
         {L("Cierre automático", "Automatic closing"), AutoClose() ? L("A los 5 minutos sin nadie", "After 5 minutes with nobody in") : L("Apagado", "Off"), "tcierre"},
-        {L("Servidor", "Server"), usual ? L("El de siempre", "The usual one") : g_serverDisplay, "tservidor"},
+        {L("Servidor", "Server"), g_serverDisplay[0] ? g_serverDisplay : L("No hace falta", "Not needed"), "tservidor"},
         {L("Parches del sistema", "System patches"), systemPatchFileCount > 0 ? L("Instalados", "Installed") : L("Sin instalar", "Not installed"), ""},
         {L("Registros", "Logs"), L("Para pedir ayuda", "To ask for help"), "tregistro"},
         {L("Más información", "More information"), update == Update::Available ? L("Hay una nueva: ", "New one: ") + latest : Network::UpdateCheck::FullVersion(), "tversion"},
@@ -1857,47 +1850,10 @@ void scenes::InitHost()
 {
     Network::Rendezvous::LoadServerConfig();
     Network::UpdateCheck::Start();
-    // The sysmodule is the source of truth for which server the console registers with: use
-    // it for the footer's reachability probe and the Settings row from the very first frame.
-    // (Falls back to the SD config above if NxRemotePlay isn't running.)
-    if (R_SUCCEEDED(NxRemotePlayConnect()))
-    {
-        char cur[64] = {};
-        bool applied = false;
-        if (R_SUCCEEDED(NxRemotePlayGetServer(cur)) && cur[0])
-        {
-            // Only trust a complete "host:port" - an old sysmodule build answered ":0" when the
-            // wake feature wasn't configured, which used to replace a good
-            // server with nothing and make the footer/Connect fail.
-            std::string hp = cur;
-            auto colon = hp.rfind(':');
-            if (colon != std::string::npos && colon > 0)
-            {
-                const int probePort = std::atoi(hp.c_str() + colon + 1);
-                const std::string host = hp.substr(0, colon);
-                if (probePort > 0 && probePort <= 65535 && !host.empty())
-                {
-                    strncpy(g_serverDisplay, cur, sizeof(g_serverDisplay) - 1);
-                    g_serverDisplay[sizeof(g_serverDisplay) - 1] = 0;
-                    Network::Rendezvous::SetProbeServer(host, (uint16_t)probePort);
-                    applied = true;
-                }
-            }
-        }
-        NxRemotePlayClose();
-        if (!applied)
-        {
-            // Fall back to what LoadServerConfig read from the SD card (server.txt or the built-in default).
-            std::string host;
-            uint16_t port = 0;
-            if (Network::Rendezvous::GetServerConfig(host, port))
-            {
-                const std::string shown = host + ":" + std::to_string(port);
-                strncpy(g_serverDisplay, shown.c_str(), sizeof(g_serverDisplay) - 1);
-                g_serverDisplay[sizeof(g_serverDisplay) - 1] = 0;
-            }
-        }
-    }
+    std::string host;
+    uint16_t port = 0;
+    if (Network::Rendezvous::GetServerConfig(host, port))
+        std::snprintf(g_serverDisplay, sizeof(g_serverDisplay), "%s:%u", host.c_str(), port);
     LoadNickname();
     LoadDeviceId();
     LoadFavorites();

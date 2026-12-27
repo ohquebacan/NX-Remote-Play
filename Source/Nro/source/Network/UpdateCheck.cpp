@@ -6,6 +6,7 @@
 #include <thread>
 #include <vector>
 
+#include "DirectoRed.hpp"
 #include "DnsClient.hpp"
 #include <arpa/inet.h>
 #include <curl/curl.h>
@@ -77,7 +78,10 @@ int Sign(long long v)
 }
 
 constexpr const char *ApiHost = "api.github.com";
-constexpr const char *ApiUrl = "https://api.github.com/repos/ohquebacan/NX-Remote-Play/releases?per_page=10";
+constexpr const char *ApiPath = "/repos/ohquebacan/NX-Remote-Play/releases?per_page=10";
+// The list of public networks, next to the page (HostProtocol/network_list.h).
+constexpr const char *ListHost = "ohquebacan.github.io";
+constexpr const char *ListPath = "/NX-Remote-Play/redes.txt";
 constexpr size_t MaxBody = 512 * 1024;
 
 size_t Collect(char *data, size_t size, size_t count, void *user)
@@ -110,16 +114,16 @@ int Abort(void *, curl_off_t, curl_off_t, curl_off_t, curl_off_t)
 }
 
 // The NRO resolves names with its own DNS client; curl is handed the address so it never calls the system resolver.
-bool Fetch(std::string &body)
+bool Fetch(const char *host, const char *path, std::string &body)
 {
     uint32_t ip = 0;
-    if (!Network::Dns::ResolveBlocking(ApiHost, ip, 3000))
+    if (!Network::Dns::ResolveBlocking(host, ip, 3000))
         return false;
     char address[INET_ADDRSTRLEN] = {};
     in_addr in{};
     in.s_addr = ip;
     inet_ntop(AF_INET, &in, address, sizeof(address));
-    const std::string resolve = std::string(ApiHost) + ":443:" + address;
+    const std::string resolve = std::string(host) + ":443:" + address, url = std::string("https://") + host + path;
 
     if (curl_global_init(CURL_GLOBAL_DEFAULT) != CURLE_OK)
         return false;
@@ -127,8 +131,8 @@ bool Fetch(std::string &body)
     if (CURL *curl = curl_easy_init())
     {
         curl_slist *resolveList = curl_slist_append(nullptr, resolve.c_str());
-        curl_slist *headers = curl_slist_append(nullptr, "Accept: application/vnd.github+json");
-        curl_easy_setopt(curl, CURLOPT_URL, ApiUrl);
+        curl_slist *headers = curl_slist_append(nullptr, host == ApiHost ? "Accept: application/vnd.github+json" : "Accept: text/plain");
+        curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
         curl_easy_setopt(curl, CURLOPT_RESOLVE, resolveList);
         curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
         curl_easy_setopt(curl, CURLOPT_USERAGENT, "NX-Remote-Play-Switch/" NXRP_APP_VERSION);
@@ -154,7 +158,7 @@ void Run()
 {
     std::string body;
     State result = State::Failed;
-    if (Fetch(body))
+    if (Fetch(ApiHost, ApiPath, body))
     {
         const std::string newest = NewestTag(body);
         result = State::UpToDate;
@@ -166,6 +170,9 @@ void Run()
         }
     }
     g_state = result;
+    std::string list;
+    if (!g_stop && Fetch(ListHost, ListPath, list))
+        Network::Directo::GuardaLista(list);
 }
 } // namespace
 

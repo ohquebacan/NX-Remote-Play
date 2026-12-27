@@ -102,8 +102,7 @@ namespace NxRemotePlay.Client.Core
         // Remember connection details for reconnecting. The short per-session password
         // is stored as plain text in the user's local settings file.
         public string LastRelayServer = "";
-        // Server selection: true = default server, false = CustomServer. null = never chosen
-        // (older settings): derived from LastRelayServer. See ServerAddress.
+        // false = also use CustomServer; anything else = no server. The name is from when there was a default one. See ServerAddress.
         public bool? UseDefaultServer = null;
         public string CustomServer = "";
         // Two apps with the same code find each other through public networks (Directo/), so a room works without any server of ours.

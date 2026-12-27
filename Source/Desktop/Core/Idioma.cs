@@ -25,6 +25,7 @@ internal static class Idioma
         ["Looking for the Switch on this network..."] = "Buscando la Switch en tu red…",
         ["If macOS asks for access to your local network, allow it."] = "Si macOS pide acceso a la red local, permítelo.",
         ["macOS is blocking the connection to the Switch. Allow OQB Remote Play in System Settings, Privacy & Security, Local Network."] = "macOS bloquea la conexión con la Switch. Activa OQB Remote Play en Ajustes, Privacidad y seguridad, Red local.",
+        ["That Switch is not on this network."] = "Esa Switch no está en tu red. Para entrar desde fuera, enciende Conectar por internet en Ajustes, Conexión.",
         ["Nobody answered that ID and password."] = "Nadie respondió a ese ID y clave. Revisa que estén bien y que la sala siga abierta en el otro equipo.",
         ["The two connections could not reach each other directly."] = "Encontramos la sala, pero tu internet y el de la otra persona no lograron conectarse. Prueben con otra red.",
         ["Waking the Switch..."] = "Llamando a la Switch…",

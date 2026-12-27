@@ -105,7 +105,7 @@ internal sealed class Buzon : IAsyncDisposable
         this.codigo = codigo; this.llega = llega; this.alAbrir = alAbrir;
         fin = CancellationTokenSource.CreateLinkedTokenSource(token);
         var lista = redes.Split(new[] { ',', ' ', ';' }, StringSplitOptions.RemoveEmptyEntries);
-        tareas = (lista.Length > 0 ? lista : RedPublica.Conocidas).Select(d => Task.Run(() => Mantiene(d))).ToArray();
+        tareas = (lista.Length > 0 ? lista : ListaRedes.Actual.Redes).Select(d => Task.Run(() => Mantiene(d))).ToArray();
     }
     async Task Mantiene(string direccion)
     {

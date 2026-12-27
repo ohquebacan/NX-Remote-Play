@@ -1,0 +1,21 @@
+OQB-REDES 1
+# Redes públicas donde la consola y los invitados se encuentran. Se puede cambiar sin publicar una versión nueva:
+# las apps la bajan al abrirse. Las reglas están en Source/Host/source/net/network_list.h
+#
+# mqtt servidor puerto puerto-seguro ruta   (la consola usa las dos primeras; las demás quedan de reserva)
+mqtt broker.emqx.io 1883 8084 /mqtt
+mqtt broker.hivemq.com 1883 8884 /mqtt
+mqtt test.mosquitto.org 1883 8081 /mqtt
+# nostr servidor puerto-seguro ruta         (solo las apps)
+nostr nos.lol 443 /
+nostr relay.primal.net 443 /
+nostr offchain.pub 443 /
+nostr nostr.mom 443 /
+nostr relay.damus.io 443 /
+# stun servidor puerto                      (dicen a cada equipo cuál es su dirección)
+stun stun.cloudflare.com 3478
+stun stun.l.google.com 19302
+stun stun.nextcloud.com 3478
+stun stun.sipgate.net 3478
+# fuera servidor                            (para dejar de usar uno de los que ya vienen en las apps)
+fin

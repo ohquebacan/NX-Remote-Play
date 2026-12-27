@@ -17,6 +17,14 @@ editions = {name: re.search(pattern, (source / name).read_text(encoding="utf-8")
     ("Nro/source/Network/UpdateCheck.hpp", r"int Edition = (\d+);"))}
 if len(set(editions.values())) != 1:
     sys.exit(f"The edition numbers differ: {editions}")
+# The list of public networks is published with the page and every app downloads it: a broken one would be ignored by all of them.
+networks = [w for w in (line.split("#")[0].split() for line in (web / "redes.txt").read_text(encoding="utf-8").splitlines()) if w]
+if networks[0] != ["OQB-REDES", "1"] or networks[-1] != ["fin"] or (web / "redes.txt").stat().st_size > 4096:
+    sys.exit("redes.txt has no first or last line, or is too long")
+for w in networks[1:-1]:
+    if (w[0], len(w)) not in (("mqtt", 5), ("nostr", 4), ("stun", 3), ("fuera", 2)) or not re.fullmatch(r"[a-z0-9.-]{1,63}", w[1]) \
+            or not all(p.isdigit() and int(p) < 65536 for p in w[2:4 if w[0] == "mqtt" else 3]) or (w[0] in ("mqtt", "nostr") and w[-1][0] != "/"):
+        sys.exit("redes.txt: this line is not understood: " + " ".join(w))
 if out.exists():
     if not (out / "directo.js").exists():
         sys.exit(f"{out} is not a copy of the page; not replacing it.")

@@ -13,6 +13,8 @@
 #include "proto.h"
 #include "ClientInput.h"
 #include "Viewers.h"
+#include "Directo.h"
+#include "HostThreads.h"
 #include "UdpmVideo.h"
 #include "../third_party/nanoprintf.h"
 #include <string.h>
@@ -61,6 +63,7 @@ static char g_relayHost[PROBE_HOST_MAX];
 static u16 g_relayPort;
 static char g_id[PROBE_ID_MAX];
 static char g_password[PROBE_PASSWORD_MAX];
+static bool g_configLoaded;
 
 bool PunchProbe_ReadServerFile(FsFileSystem *sd, char *effOut, size_t effSize)
 {
@@ -84,13 +87,12 @@ bool PunchProbe_ReadServerFile(FsFileSystem *sd, char *effOut, size_t effSize)
     return true;
 }
 
-// The rendezvous server: the NRO's shared server.txt when present, otherwise the built-in default. Always succeeds.
+// The rendezvous server the user added in the NRO (shared server.txt), or none: an empty host.
 static bool ReadConfig(FsFileSystem *sdCard)
 {
     char eff[SERVERCFG_TEXT_MAX];
-    strcpy(eff, SERVERCFG_BUILTIN_DEFAULT);
     if (!PunchProbe_ReadServerFile(sdCard, eff, sizeof(eff)))
-        strcpy(eff, SERVERCFG_BUILTIN_DEFAULT);
+        eff[0] = 0;
 
     unsigned port = 0;
     if (!ServerCfg_Split(eff, g_relayHost, sizeof(g_relayHost), &port))
@@ -103,6 +105,7 @@ static bool ReadConfig(FsFileSystem *sdCard)
     // identity (/config/nxremoteplay/session_identity.txt), then hands it over via PunchProbe_SetIdentity.
     g_id[0] = 0;
     g_password[0] = 0;
+    g_configLoaded = true;
 
     return true;
 }
@@ -292,7 +295,9 @@ static bool StreamHandshake(int socket, const u8 *requiredTicket, ProtoParsedHan
     if (parsed.Result.Code == Handshake_Ok && parsed.DeliveryFeedback && (reqBuffer[9] & UDPM_FEATURE_FLAG))
     {
         parsed.UdpOffer = UdpmVideo_Offer();
-        if (parsed.UdpOffer)
+        if (parsed.UdpOffer && Directo_Es(socket))
+            parsed.Result.MemoryPools.ApplicationSize = parsed.UdpOffer; // its datagrams come through the tunnel too: no router to open
+        else if (parsed.UdpOffer)
         {
             // a LAN client sends straight to this console's address, so it must get the internal port.
             // The router's external port (9952 when another console holds 9951) only works from outside.
@@ -959,9 +964,29 @@ static bool LaunchViewerThread(Viewer *v, ThreadFunc fn)
     return R_SUCCEEDED(rc);
 }
 
+static void DirectSessionThread(void *arg)
+{
+    Viewer *v = (Viewer *)arg;
+    int socket = Directo_Entra(v);
+    if (socket != SOCKET_INVALID)
+    {
+        if (Directo_EnCasa(socket))
+            Viewers_SetKind(v, ViewerKind_Lan);
+        StreamVideoOverPunchedSocket(v, socket);
+        SocketClose(&socket);
+    }
+    Directo_Olvida(v);
+    Viewers_Release(v);
+}
+
+bool PunchProbe_ServeDirect(Viewer *v)
+{
+    return LaunchViewerThread(v, DirectSessionThread);
+}
+
 static void FirePunchProbe(void)
 {
-    if (PunchWake_IsTemporarilySuspended())
+    if (PunchWake_IsTemporarilySuspended() || !g_relayHost[0])
         return;
     Viewer *v = Viewers_Reserve(ViewerKind_Punch);
     if (v == NULL)
@@ -1002,7 +1027,7 @@ void PunchProbe_RequestWake(void)
 bool PunchProbe_GetRelayConfig(char *outHost, size_t hostSize, u16 *outPort, char *outId, size_t idSize,
                                char *outPassword, size_t passwordSize)
 {
-    if (g_relayHost[0] == 0 || g_relayPort == 0)
+    if (!g_configLoaded)
         return false;
     strncpy(outHost, g_relayHost, hostSize - 1);
     outHost[hostSize - 1] = 0;
@@ -1050,19 +1075,10 @@ static void LanToHex(const u8 *in, size_t n, char *out)
     out[n * 2] = 0;
 }
 
-// Not a security-grade RNG (no csrng service in this sysmodule) - a per-session nonce only has
-// to be unpredictable enough that a captured AUTH can't be replayed to a later session.
 static void LanNonce(char out[17])
 {
-    static u64 counter = 0x9E3779B97F4A7C15ull;
-    counter = counter * 6364136223846793005ull + svcGetSystemTick() + 1442695040888963407ull;
-    u64 v = counter ^ (counter >> 29);
     u8 bytes[8];
-    for (int i = 0; i < 8; i++)
-    {
-        bytes[i] = (u8)(v & 0xFF);
-        v >>= 8;
-    }
+    randomGet(bytes, sizeof(bytes));
     LanToHex(bytes, 8, out);
 }
 
@@ -1182,6 +1198,12 @@ static void LanHostThread(void *arg)
 
     while (true)
     {
+        if (!HostThreads_Stay(HostThread_Lan))
+        {
+            if (udp != SOCKET_INVALID)
+                bsdClose(udp);
+            return;
+        }
         u64 nowTick = svcGetSystemTick();
         u64 gapMs = (nowTick - lastTick) * 1000 / tickHz;
         lastTick = nowTick;
@@ -1308,7 +1330,8 @@ static void LanHostThread(void *arg)
 
         int conn = SOCKET_INVALID;
         struct sockaddr_in peer = {0};
-        for (int i = 0; i < (control ? 20 : 80) && conn == SOCKET_INVALID; i++) // ~8 s
+        // ~8 s, or until the room is closed
+        for (int i = 0; i < (control ? 20 : 80) && conn == SOCKET_INVALID && HostThreads_Wanted(HostThread_Lan); i++)
         {
             socklen_t peerLen = sizeof(peer);
             if (SocketTcpAccept(listener, &conn, (struct sockaddr *)&peer, &peerLen) == SocketAcceptError_OK)
@@ -1435,7 +1458,7 @@ void PunchProbe_StartButtonWatcher(FsFileSystem *sdCard)
 
     Viewers_LoadConfig(sdCard); // permissions, trusted devices; also installs the per-viewer socket send hook
 
-    LaunchThread(&LanHostThreadHandle, LanHostThread, NULL, LanHostStackArea, sizeof(LanHostStackArea), 0x2C);
+    HostThreads_Define(HostThread_Lan, &LanHostThreadHandle, LanHostThread, LanHostStackArea, sizeof(LanHostStackArea), 0x2C);
 
     atomic_store(&g_buttonWatcherReady, true);
 }

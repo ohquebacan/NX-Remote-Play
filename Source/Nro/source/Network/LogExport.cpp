@@ -136,7 +136,10 @@ bool Create(std::string &summary)
     }
     Section(out, "Server setting (server.txt)");
     if (CopyTail(out, std::string(ConfigDir) + "server.txt", 4096) < 0)
-        fprintf(out, "(none: the built-in default server is used)\n");
+        fprintf(out, "(none: no server)\n");
+    Section(out, "Public networks (networks.txt)");
+    if (CopyTail(out, std::string(ConfigDir) + "networks.txt", 4096) < 0)
+        fprintf(out, "(none: the ones built in)\n");
     Section(out, "Hosting switch (hosting_enabled.txt)");
     if (CopyTail(out, std::string(ConfigDir) + "hosting_enabled.txt", 256) < 0)
         fprintf(out, "(none: hosting is on)\n");

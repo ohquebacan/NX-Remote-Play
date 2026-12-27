@@ -2,6 +2,7 @@
 #include "modes.h"
 #include "../core.h"
 #include "../net/sockets.h"
+#include "Directo.h"
 #include "../udpm/udpm_sender.h"
 #include "../udpm/udpm_fec.h"
 #include "../nxrp_video.h"
@@ -47,6 +48,7 @@ void UdpmVideo_NatOffer(u8 key[16])
     g_nat = true;
 }
 static struct sockaddr_in g_peer;
+static int g_tunnel = -1; // the viewer's connection when it is a tunnel (Directo.h): its datagrams go through it, not through g_sock
 static u64 g_lastHeardUs, g_lastReportUs;
 static u32 g_eagain, g_dropped, g_nacks, g_keyRequests, g_hellos;
 static u64 g_lastFrameUs, g_frameGapUs, g_frameSendUs, g_frameAgeUs;
@@ -106,7 +108,8 @@ static int SendDg(void *c, const uint8_t *d, size_t len)
     for (;;)
     {
         const u64 callStart = NowUs(NULL);
-        const ssize_t n = bsdSendTo(g_sock, d, len, MSG_DONTWAIT, (struct sockaddr *)&g_peer, sizeof(g_peer));
+        const ssize_t n = g_tunnel >= 0 ? Directo_EnviaSuelto(g_tunnel, d, len)
+                                        : bsdSendTo(g_sock, d, len, MSG_DONTWAIT, (struct sockaddr *)&g_peer, sizeof(g_peer));
         const int err = g_bsdErrno;
         const u32 callUs = (u32)(NowUs(NULL) - callStart);
         if (callUs > g_maxBsdUs)
@@ -119,7 +122,10 @@ static int SendDg(void *c, const uint8_t *d, size_t len)
         {
             g_eagain++;
             struct pollfd p = {.fd = g_sock, .events = POLLOUT, .revents = 0};
-            bsdPoll(&p, 1, 2);
+            if (g_tunnel >= 0)
+                svcSleepThread(1000000);
+            else
+                bsdPoll(&p, 1, 2);
             continue;
         }
         if (n < 0 && err != NX_EAGAIN)
@@ -176,6 +182,7 @@ void UdpmVideo_End(void)
     g_bound = false;
     g_session = 0;
     g_nat = g_natPeer = g_txReady = false;
+    g_tunnel = -1;
     memset(g_natKey, 0, sizeof(g_natKey));
     atomic_store(&g_reserved, false);
 }
@@ -188,7 +195,15 @@ static void Drain(u32 tcpPeerIp)
     {
         struct sockaddr_in from = {0};
         socklen_t fl = sizeof(from);
-        const ssize_t r = bsdRecvFrom(g_sock, rx, sizeof(rx), MSG_DONTWAIT, (struct sockaddr *)&from, &fl);
+        ssize_t r;
+        if (g_tunnel >= 0)
+        {
+            r = Directo_RecibeSuelto(g_tunnel, rx, sizeof(rx)); // only the viewer itself can write there
+            from.sin_family = AF_INET;
+            from.sin_addr.s_addr = tcpPeerIp;
+        }
+        else
+            r = bsdRecvFrom(g_sock, rx, sizeof(rx), MSG_DONTWAIT, (struct sockaddr *)&from, &fl);
         if (r <= 0)
             return;
         g_bindDatagrams++;
@@ -284,12 +299,12 @@ bool UdpmVideo_Bind(int tcpSocket, u32 waitMs, const char *relayIp, u16 relayPor
 {
     if (!atomic_load(&g_reserved) || g_sock < 0)
         return false;
-    struct sockaddr_in tcpPeer = {0};
-    socklen_t tl = sizeof(tcpPeer);
-    if (bsdGetPeerName(tcpSocket, (struct sockaddr *)&tcpPeer, &tl) < 0)
+    struct sockaddr_in tcpPeer;
+    if (!SocketPeer(tcpSocket, &tcpPeer))
     {
         return false;
     }
+    g_tunnel = Directo_Es(tcpSocket) ? tcpSocket : -1;
     UqReset(&g_control);
     atomic_store(&g_targetBps, UQ_CEILING_BPS);
     UdpmSenderConfig cfg;
@@ -302,7 +317,8 @@ bool UdpmVideo_Bind(int tcpSocket, u32 waitMs, const char *relayIp, u16 relayPor
     // A client on the same network sends its Hello straight to this console; only a remote
     // client needs the longer NAT-assisted window.
     const u32 peerIp = ntohl(tcpPeer.sin_addr.s_addr);
-    const bool lan = (peerIp >> 24) == 10 || (peerIp >> 20) == 0xAC1 || (peerIp >> 16) == 0xC0A8;
+    const bool lan = ((peerIp >> 24) == 10 || (peerIp >> 20) == 0xAC1 || (peerIp >> 16) == 0xC0A8) &&
+                     (g_tunnel < 0 || Directo_EnCasa(g_tunnel));
     g_lan = lan;
     cfg.burst_bytes = lan ? BURST_LAN_BYTES : BURST_WAN_BYTES;
     if (g_nat && !lan)
@@ -337,6 +353,7 @@ bool UdpmVideo_Bind(int tcpSocket, u32 waitMs, const char *relayIp, u16 relayPor
         // Release builds keep this line so a failed bind names its cause.
         NetworkSupportLine("UDP bind failed lan=%u waited_ms=%u datagrams=%u hellos=%u hello_wrong_ip=%u nat_regs=%u relay_replies=%u",
                            lan ? 1u : 0u, waitMs, g_bindDatagrams, g_hellos, g_helloWrongIp, g_natSent, g_natRelayRx);
+        g_tunnel = -1;
         // Open a fresh socket for the next offer in case this one stopped receiving.
         bsdClose(g_sock);
         g_sock = -1;

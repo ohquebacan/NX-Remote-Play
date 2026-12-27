@@ -11,6 +11,8 @@
 #include "applet_mitm_control.hpp"
 #include "applet_mitm_uibinder.hpp"
 #include "../nxrp_video.h"
+#include "../modes/HostThreads.h"
+extern "C" void PunchWake_RoomRefused(void);
 namespace ams
 {
 namespace
@@ -261,6 +263,10 @@ void NxrpMain(void *)
         os::StartThread(&g_vi_threads[i]);
     }
     StartVicWorker();
+    if (!HostThreads_Begin()) // an open room starts here, with its threads; a closed one leaves them to the system
+    {
+        PunchWake_RoomRefused();
+    }
     StartAmMitm(); // returns donor memory before a browser applet needs it; last, because it may wait for am
     LogMark("NX-Remote-Play video mitms registered; waiting for a TCP viewer and source");
     SupportLine("started: waiting for a viewer");

@@ -8,6 +8,7 @@
 #include "applet_mitm_control.hpp"
 #include "hybrid_focus.hpp"
 #include "applet_mitm_uibinder.hpp"
+#include "../modes/HostThreads.h"
 #include <atomic>
 
 namespace ams::mitm::applet
@@ -539,7 +540,7 @@ constinit std::atomic<u64> g_crop_full_pid{0};
 
 namespace
 {
-alignas(os::ThreadStackAlignment) constinit u8 g_app_watch_stack[8_KB];
+alignas(os::ThreadStackAlignment) constinit u8 g_app_watch_stack[12_KB]; /* also creates and ends the streaming threads */
 constinit os::ThreadType g_app_watch_thread;
 
 /*  diagnostic (#15): every non-application process's memory at
@@ -758,7 +759,7 @@ void AppWatchThread(void *)
         // Focus IPC must not block the independent donor-memory watchdog.
         HybridPollFocus();
         ++looks;
-        if (looks == 20 || looks == 250)
+        if (HostThreads_Tick() || looks == 20 || looks == 250)
         {
             ReportThreads();
             SupportPools("threads by program");
@@ -768,21 +769,25 @@ void AppWatchThread(void *)
 }
 } // namespace
 
-bool SystemThreadsToSpare(u32 wanted)
+bool SystemThreadsToSpare(u32 wanted, u64 leave)
 {
     u64 used = 0, limit = 0;
     return R_FAILED(::ams::pm::dmnt::AtmosphereGetCurrentLimitInfo(std::addressof(used), std::addressof(limit),
                                                                    ::ams::pm::ResourceLimitGroup_System,
                                                                    svc::LimitableResource_ThreadCountMax)) ||
-           limit >= used + wanted + ThreadsLeftForTheSystem;
+           limit >= used + wanted + leave;
+}
+extern "C" bool NxrpThreadsToSpare(u32 wanted, u32 leave)
+{
+    return SystemThreadsToSpare(wanted, leave);
 }
 
 void StartAppWatch()
 {
     if (g_pmdmnt_rc != 0)
     {
+        /* still started: it also looks after the streaming threads */
         LogLine("app watch: pm:dmnt unavailable - homebrew applications need an application-range program id");
-        return;
     }
     NXRP_ABORT_UNLESS(os::CreateThread(std::addressof(g_app_watch_thread), AppWatchThread, nullptr, g_app_watch_stack,
                                        sizeof(g_app_watch_stack), os::GetThreadPriority(os::GetCurrentThread())));

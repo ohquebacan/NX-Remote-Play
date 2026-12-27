@@ -450,7 +450,7 @@ internal sealed partial class DesktopView
         // on the right: the ID and password for the app
         Caja(656, 170, 452, 440, 18, Hex(0x050407, .6f), Hex(0xFFFFFF, .1f));
         Letrero(L("Con la app", "With the app"), 684, 206, 20);
-        Letrero(L("Android, Windows, Mac u otra Switch.", "Android, Windows, Mac or another Switch."), 684, 234, 16, Gris);
+        Letrero(L("Windows, Mac u otra Switch.", "Windows, Mac or another Switch."), 684, 234, 16, Gris);
         var (code, pass) = Codigo();
         bool ready = (SalaAbierta || !usbSession) && code.Length > 0;
         void Fichas(string label, string value, float y)

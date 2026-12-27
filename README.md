@@ -6,12 +6,11 @@ Juega tu Nintendo Switch en otra pantalla. Es la versión de OH! QUÉ BACÁN, ba
 
 | Equipo | Archivo | Qué es |
 |---|---|---|
-| Android y Android TV | [NX-Remote-Play.apk](https://github.com/ohquebacan/NX-Remote-Play/releases/latest/download/NX-Remote-Play.apk) | La app oficial, sin cambios |
 | PC con Windows 10 u 11 | [NX-Remote-Play-Windows.zip](https://github.com/ohquebacan/NX-Remote-Play/releases/latest/download/NX-Remote-Play-Windows.zip) | La app de escritorio, con el diseño nuevo |
 | Mac con chip Apple, desde macOS 13 | [NX-Remote-Play-Mac.dmg](https://github.com/ohquebacan/NX-Remote-Play/releases/latest/download/NX-Remote-Play-Mac.dmg) | La misma app de escritorio, adaptada a Mac |
 | Switch con CFW | Desde OQB Updater, en Juego remoto, o el archivo Switch de [la última versión](https://github.com/ohquebacan/NX-Remote-Play/releases/latest) | El módulo recompilado para 23.6 y la app con el diseño nuevo |
 
-**iPhone y iPad:** no se instala nada. Conecta la Switch, por cable o por Wi-Fi, a una Mac o PC con OQB Remote Play abierto, toca **Invitar** y escanea el QR con el iPhone. Se juega desde el navegador. Para verlo a pantalla completa, agrega la página a la pantalla de inicio.
+**Android, iPhone y iPad:** no se instala nada. Conecta la Switch, por cable o por Wi-Fi, a una Mac o PC con OQB Remote Play abierto, toca **Invitar** y escanea el QR con el teléfono. Se juega desde el navegador, en casa o con datos móviles. Para verlo a pantalla completa en iPhone, agrega la página a la pantalla de inicio.
 
 ### Abrir la app en Mac por primera vez
 
@@ -22,13 +21,25 @@ Juega tu Nintendo Switch en otra pantalla. Es la versión de OH! QUÉ BACÁN, ba
 
 ## Estado
 
-Es una beta. En una Switch Lite con firmware 23.6 y Atmosphère 1.12.3, se jugó Mario Kart 8 Deluxe con dos personas a la vez: una desde una Mac y otra desde el navegador de un iPhone, las dos por el Wi-Fi de casa. Todavía falta probar la app de Windows en una PC, la app de Android con este módulo, el navegador con datos móviles y partidas de más de media hora. Con muchos módulos encendidos, la consola puede cerrarse al abrir un juego: apaga los que no uses. Los parches del sistema son los originales, hechos para 23.0.1 y 23.5.0.
+Es una beta. Se probó en una Switch Lite con firmware 23.6 y Atmosphère 1.12.3:
+
+- Mario Kart 8 Deluxe con dos personas a la vez, una desde una Mac y otra desde el navegador de un iPhone, por el Wi-Fi de casa.
+- Una partida de más de una hora desde una Mac.
+- Desde otro internet, en los menús: una Mac conectada a los datos de un celular, directo a la consola, y un iPhone con datos móviles, por la Mac de casa.
+
+Falta probar la app de Windows en una PC, el navegador de un Android y un juego abierto desde otro internet. Con muchos módulos encendidos, la consola puede cerrarse al abrir un juego: apaga los que no uses. Los parches del sistema son los originales, hechos para 23.0.1 y 23.5.0.
+
+### Sin servidor
+
+La consola y las apps se encuentran por redes públicas y gratuitas, con mensajes cifrados, y después se conectan directo entre ellas. No pasa por un servidor nuestro ni del proyecto original. Las redes que se usan están en [redes.txt](Source/Rendezvous/Web/redes.txt), que se puede cambiar sin publicar otra versión. Si dos redes de internet no permiten la conexión directa, no se puede entrar; por el Wi-Fi de casa no hace falta internet.
+
+Lo que ve cada red está explicado en [PRIVACY-AND-CONNECTIONS.txt](Source/ReleaseSupport/PRIVACY-AND-CONNECTIONS.txt).
 
 Los cambios están en [CAMBIOS-OQB.md](CAMBIOS-OQB.md). La licencia es la misma del original, [GPL-2.0](LICENSE).
 
 ---
 
-*Lo que sigue es el README original del proyecto.*
+*Lo que sigue es el README original del proyecto. Habla de su app de Android y de su servidor, que esta versión no usa.*
 
 <p align="center">
   <a href="https://nxremoteplay.com/demo/guide.html"><img src="https://nxremoteplay.com/demo/assets/logo.png" alt="NX Remote Play logo" width="96"></a>

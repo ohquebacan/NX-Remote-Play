@@ -342,15 +342,14 @@ bool Tunel::Mira()
     const int64_t t = AhoraMs();
     if (!miraDesde)
     {
-        static const std::pair<const char *, int> Espejos[] = {
-            {"stun.cloudflare.com", 3478}, {"stun.l.google.com", 19302}, {"stun.nextcloud.com", 3478}, {"stun.sipgate.net", 3478}};
-        for (const auto &e : Espejos)
+        const ListaRedes lista = Lista();
+        for (int i = 0; i < lista.stuns && i < 4; i++)
         {
             uint32_t ip = 0;
-            if (!Dns::ResolveBlocking(e.first, ip, 1000))
+            if (!Dns::ResolveBlocking(lista.stun[i].servidor, ip, 1000))
                 continue;
             Pregunta p;
-            p.a = Direccion(ip, (uint16_t)e.second);
+            p.a = Direccion(ip, lista.stun[i].puerto);
             const uint8_t cabeza[8] = {0, 1, 0, 0, 0x21, 0x12, 0xa4, 0x42};
             memcpy(p.q, cabeza, 8);
             randomGet(p.q + 8, 12);

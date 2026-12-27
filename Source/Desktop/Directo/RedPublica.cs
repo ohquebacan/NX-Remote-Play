@@ -46,11 +46,6 @@ internal abstract class RedPublica(string url) : IDisposable
     internal abstract Task Publica(string buzon, byte[] carta, CancellationToken token);
     public void Dispose() { Socket.Dispose(); turno.Dispose(); }
 
-    internal static readonly string[] Conocidas =
-    {
-        "nostr+wss://nos.lol", "nostr+wss://relay.primal.net", "nostr+wss://offchain.pub", "nostr+wss://nostr.mom", "nostr+wss://relay.damus.io",
-        "mqtt+wss://broker.emqx.io:8084/mqtt", "mqtt+wss://broker.hivemq.com:8884/mqtt", "mqtt+wss://test.mosquitto.org:8081/mqtt",
-    };
     internal static RedPublica Crea(string direccion, FirmaNostr firma) =>
         direccion.StartsWith("nostr+", StringComparison.Ordinal) ? new RedNostr(direccion[6..], firma)
         : direccion.StartsWith("mqtt+", StringComparison.Ordinal) ? new RedMqtt(direccion[5..])
