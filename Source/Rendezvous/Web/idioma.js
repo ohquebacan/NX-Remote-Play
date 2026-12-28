@@ -1,3 +1,6 @@
+// Copyright (C) 2026 OH! QUÉ BACÁN - https://github.com/ohquebacan
+// Part of OQB Remote Play, based on NX Remote Play by ElectroTamp.
+// Free software under the GNU GPL version 2 (see LICENSE). Copies and modified versions must keep this notice.
 'use strict';
 // The page in Spanish or English (OH! QUE BACAN fork), following the browser's language. The page and its scripts are written in
 // English; T() looks a text up here when it is shown. A text that is not listed stays in English. Logs always stay in English.

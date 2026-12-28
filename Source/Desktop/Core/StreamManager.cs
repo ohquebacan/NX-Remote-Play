@@ -1,4 +1,5 @@
-﻿using NxRemotePlay.Client.Sources;
+﻿// Modified by OH! QUÉ BACÁN (https://github.com/ohquebacan) in December 2026 for OQB Remote Play; see CAMBIOS-OQB.md.
+using NxRemotePlay.Client.Sources;
 using System;
 using System.Buffers;
 using System.Collections.Concurrent;

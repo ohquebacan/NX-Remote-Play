@@ -1,3 +1,4 @@
+// Modified by OH! QUÉ BACÁN (https://github.com/ohquebacan) in December 2026 for OQB Remote Play; see CAMBIOS-OQB.md.
 #include "con_manager.hpp"
 #include "udp_manager.hpp"
 #include "../modes/HostThreads.h"

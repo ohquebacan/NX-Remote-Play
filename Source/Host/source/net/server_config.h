@@ -1,3 +1,4 @@
+// Modified by OH! QUÉ BACÁN (https://github.com/ohquebacan) in December 2026 for OQB Remote Play; see CAMBIOS-OQB.md.
 #pragma once
 // Shared server configuration. No server is needed: the devices find each other with the code (modes/Directo.h). Somebody who runs a
 // rendezvous server of their own can add it here. ONE file, /config/nxremoteplay/server.txt on the SD card, is the single source of

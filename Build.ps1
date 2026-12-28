@@ -1,3 +1,5 @@
+# Modified by OH! QUE BACAN (https://github.com/ohquebacan) in December 2026 for OQB Remote Play; see CAMBIOS-OQB.md.
+
 <#
 Installs what is needed and builds the OQB Remote Play clients and Switch host from this source tree on Windows.
 

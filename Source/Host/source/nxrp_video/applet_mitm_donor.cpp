@@ -1,3 +1,4 @@
+// Modified by OH! QUÉ BACÁN (https://github.com/ohquebacan) in December 2026 for OQB Remote Play; see CAMBIOS-OQB.md.
 #include "applet_mitm_donor.hpp"
 #include "applet_mitm_sm.hpp"
 #include "applet_mitm_log.hpp"
@@ -80,7 +81,9 @@ namespace
 bool WebAppletRunning()
 {
     static constexpr u64 Web[] = {0x010000000000100Aull, 0x010000000000100Bull, 0x010000000000100Full,
-                                  0x0100000000001010ull, 0x0100000000001011ull};
+                                  0x0100000000001010ull, 0x0100000000001011ull,
+                                  /* the ones newer firmware opens instead (SystemWeb, OpenWeb) */
+                                  0x0100000000001042ull, 0x0100000000001043ull};
     for (const u64 id : Web)
     {
         os::ProcessId pid{};

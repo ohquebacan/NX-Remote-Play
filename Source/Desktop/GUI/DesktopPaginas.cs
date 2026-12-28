@@ -1,3 +1,7 @@
+// Copyright (C) 2026 OH! QUÉ BACÁN - https://github.com/ohquebacan
+// Contains code of NX Remote Play, by ElectroTamp and the projects it credits (see README.md).
+// Part of OQB Remote Play, based on NX Remote Play by ElectroTamp.
+// Free software under the GNU GPL version 2 (see LICENSE). Copies and modified versions must keep this notice.
 using ImGuiNET;
 using NxRemotePlay.Client.Core;
 using System;

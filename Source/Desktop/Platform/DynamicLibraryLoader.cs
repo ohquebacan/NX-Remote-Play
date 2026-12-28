@@ -1,4 +1,5 @@
-﻿using System;
+﻿// Modified by OH! QUÉ BACÁN (https://github.com/ohquebacan) in December 2026 for OQB Remote Play; see CAMBIOS-OQB.md.
+using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;

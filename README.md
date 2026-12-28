@@ -38,6 +38,25 @@ Lo que ve cada red está explicado en [PRIVACY-AND-CONNECTIONS.txt](Source/Relea
 
 Los cambios están en [CAMBIOS-OQB.md](CAMBIOS-OQB.md). La licencia es la misma del original, [GPL-2.0](LICENSE).
 
+## Si usas este código
+
+OQB Remote Play es software libre: puedes usarlo, cambiarlo y compartirlo, también en algo que cobres. A cambio, la licencia te pide lo mismo que cumplimos aquí con NX Remote Play:
+
+- **Conserva los créditos.** Los avisos de autor de cada archivo se quedan: los de OH! QUÉ BACÁN, los de ElectroTamp y los de los demás proyectos.
+- **Di qué cambiaste.** Cada archivo modificado lleva un aviso con quién lo cambió y cuándo.
+- **Entrega el código.** Quien reciba tu app tiene derecho a su código completo, con tus cambios y lo necesario para compilarla. Va junto con la app o con una oferta por escrito.
+- **Usa la misma licencia.** Tu versión sale completa con GPL-2.0 y sin condiciones agregadas.
+
+Quien no lo cumple pierde el permiso de usar este código (sección 4 de la licencia). En ese caso pediremos que se retire.
+
+### Nombre y logo
+
+La licencia cubre el código, no el nombre. «OH! QUÉ BACÁN», «OQB», «OQB Remote Play», «OQB Updater» y sus logos identifican a este proyecto: no los uses para presentar otra app como nuestra ni para dar a entender que la apoyamos. Si publicas tu versión, ponle otro nombre y otro logo. Sí puedes decir que está basada en OQB Remote Play.
+
+### Using this code
+
+OQB Remote Play is free software under the [GPL-2.0](LICENSE). You may use, change and share it, also commercially, if you keep every copyright notice, state what you changed and when, give the complete corresponding source to whoever receives your app, and release your version under the same license. The names “OH! QUÉ BACÁN”, “OQB”, “OQB Remote Play” and “OQB Updater” and their logos are not covered by that license: give your version its own name and logo.
+
 ---
 
 *Lo que sigue es el README original del proyecto. Habla de su app de Android y de su servidor, que esta versión no usa.*

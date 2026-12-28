@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 OH! QUÉ BACÁN - https://github.com/ohquebacan
+# Part of OQB Remote Play, based on NX Remote Play by ElectroTamp.
+# Free software under the GNU GPL version 2 (see LICENSE). Copies and modified versions must keep this notice.
 """Makes the copy of the page that is published on its own address (OH! QUE BACAN fork).
 
     python3 Source/Rendezvous/pagina-publica.py Build/pagina

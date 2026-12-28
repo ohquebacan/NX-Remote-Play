@@ -1,3 +1,4 @@
+// Modified by OH! QUÉ BACÁN (https://github.com/ohquebacan) in December 2026 for OQB Remote Play; see CAMBIOS-OQB.md.
 using ImGuiNET;
 using NxRemotePlay.Client.App;
 using NxRemotePlay.Client.Core;
@@ -738,12 +739,22 @@ internal sealed partial class DesktopView : View
         if (player is null) keyboardSaid = null;
         ImGui.End();
     }
-    // Once per start, outside a stream: tells the user a newer release is on GitHub.
+    // Once per start, outside a stream: a newer release is out. The Mac app installs it by itself (SelfUpdate); elsewhere, and where it
+    // can't, the button opens the downloads page.
     const string UpdatePopupId = "Update available";
-    bool updatePopupShown;
+    bool updatePopupShown, updateEnded;
+    double updateFrom = -1;
+    void ShowUpdate() => updatePopupShown = false;
     void UpdatePopup()
     {
-        if (!updatePopupShown && UpdateCheck.Current == UpdateCheck.State.Available && player is null && connecting is null && !ImGui.IsPopupOpen("Edit setting"))
+        if (!updateEnded && ImGui.GetTime() > .5)
+        {
+            updateEnded = true;
+            var ended = SelfUpdate.Finished();
+            if (ended == SelfUpdate.Outcome.Updated) Notify(L("Listo, ya tienes la ", "Done, you now have ") + UpdateCheck.Short(UpdateCheck.FullVersion), L("Tus consolas y ajustes siguen igual.", "Your consoles and settings are unchanged."), Good, 8);
+            else if (ended == SelfUpdate.Outcome.WentBack) { updatePopupShown = true; Notify(L("La versión nueva no abrió", "The new version did not open"), L("Volviste a la ", "You are back on ") + UpdateCheck.Short(UpdateCheck.FullVersion) + ".", Bad, 12); }
+        }
+        if (updateEnded && !updatePopupShown && UpdateCheck.Current == UpdateCheck.State.Available && player is null && connecting is null && !ImGui.IsPopupOpen("Edit setting"))
         {
             updatePopupShown = true;
             ImGui.OpenPopup(UpdatePopupId);
@@ -760,11 +771,56 @@ internal sealed partial class DesktopView : View
         draw.AddRectFilled(Vector2.Zero, size, Hex(0x05040A, .72f));
         Caja(240, 190, 800, 320, 24, Hex(0x100E15)); Ficha(240, 190, 800, 320, 900, 250, 200, .7f);
         Foto("ic_switch", 830, 215, 150, 150);
-        Letrero(L("HAY UNA VERSIÓN NUEVA", "A NEW VERSION IS OUT"), 282, 248, 50, Blanco, 0, Letra.Titulo, 1);
-        Letrero(L("Salió la ", "Version ") + UpdateCheck.Latest + L(". Tienes la ", " is out. You have ") + UpdateCheck.FullVersion + ".", 282, 304, 18.5f);
-        Letrero(UpdateCheck.ReleasesPageLabel, 282, 336, 16, Hex(0xC4CBD6));
-        if (Boton("Open releases page", L("Ver la descarga", "See the download"), 282, 412, 280, first: true)) { SystemUtil.OpenURL(UpdateCheck.ReleasesPage); ImGui.CloseCurrentPopup(); }
-        if (Boton("Later", L("Después", "Later"), 582, 412, 190, tone: Tono.Borde) || ImGui.IsKeyPressed(ImGuiKey.Escape)) ImGui.CloseCurrentPopup();
+        string mine = UpdateCheck.Short(UpdateCheck.FullVersion), next = UpdateCheck.Short(UpdateCheck.Latest);
+        uint soft = Hex(0xC4CBD6);
+        bool leave = false;
+        void Title(string text) => Letrero(text, 282, 248, 50, Blanco, 0, Letra.Titulo, 1);
+        if (SelfUpdate.Busy)
+        {
+            bool loading = SelfUpdate.Current == SelfUpdate.Step.Downloading;
+            float part = loading ? (float)(SelfUpdate.Done / (double)UpdateCheck.MacDownload!.Size) : 1;
+            Title(L("ACTUALIZANDO", "UPDATING"));
+            Letrero(loading ? L("Descargando la ", "Downloading ") + next : L("Instalando la ", "Installing ") + next, 282, 304, 18.5f);
+            Letrero(L("Al terminar, la app se cierra y se abre sola.", "When it finishes, the app closes and opens by itself."), 282, 336, 16, soft);
+            Caja(282, 368, 716, 14, 7, Hex(0xFFFFFF, .14f));
+            if (part > .02f) Caja(282, 368, 716 * part, 14, 7, Lima);
+            if (loading)
+            {
+                Letrero($"{SelfUpdate.Done / 1_000_000} {L("de", "of")} {UpdateCheck.MacDownload!.Size / 1_000_000} MB", 998, 438, 18, soft, 2);
+                if (Boton("Cancel update", L("Cancelar", "Cancel"), 282, 412, 190, tone: Tono.Borde, first: true)) { SelfUpdate.Cancel(); leave = true; }
+            }
+            // The window closes like with its own button, once the bar has been seen full; the helper does the rest.
+            if (SelfUpdate.Current == SelfUpdate.Step.Restarting)
+            {
+                if (updateFrom < 0) updateFrom = ImGui.GetTime();
+                else if (ImGui.GetTime() - updateFrom > .6) { var quit = new SDL2.SDL.SDL_Event { type = SDL2.SDL.SDL_EventType.SDL_QUIT }; SDL2.SDL.SDL_PushEvent(ref quit); updateFrom = double.MaxValue; }
+            }
+        }
+        else if (SelfUpdate.Current == SelfUpdate.Step.Failed)
+        {
+            Title(L("NO SE PUDO ACTUALIZAR", "COULD NOT UPDATE"));
+            float told = Parrafo(SelfUpdate.Problem, 282, 304, 18.5f, 540);
+            Letrero(L("Sigues con la ", "You still have ") + mine + L(", que funciona igual.", ", which works as before."), 282, 310 + told, 16, soft);
+            if (Boton("Try the update again", L("Reintentar", "Try again"), 282, 412, 210, first: true)) SelfUpdate.Start();
+            if (Boton("Open releases page", L("Ver la descarga", "See the download"), 512, 412, 230, tone: Tono.Borde)) { SystemUtil.OpenURL(UpdateCheck.ReleasesPage); leave = true; }
+            if (Boton("Later", L("Después", "Later"), 762, 412, 170, tone: Tono.Borde) || ImGui.IsKeyPressed(ImGuiKey.Escape)) leave = true;
+            if (leave) SelfUpdate.Forget();
+        }
+        else
+        {
+            bool alone = SelfUpdate.Possible;
+            Title(L("HAY UNA VERSIÓN NUEVA", "A NEW VERSION IS OUT"));
+            Letrero(L("Tienes la ", "You have ") + mine + L(" y ya salió la ", " and ") + next + L(".", " is out."), 282, 304, 18.5f);
+            if (alone) Parrafo(L("Se instala y se vuelve a abrir sola. Tus consolas y ajustes quedan igual.", "It installs and opens again by itself. Your consoles and settings stay."), 282, 336, 16, 530, soft);
+            else Letrero(UpdateCheck.ReleasesPageLabel, 282, 336, 16, soft);
+            if (alone ? Boton("Update now", L("Actualizar ahora", "Update now"), 282, 412, 280, first: true) : Boton("Open releases page", L("Ver la descarga", "See the download"), 282, 412, 280, first: true))
+            {
+                if (alone) SelfUpdate.Start();
+                else { SystemUtil.OpenURL(UpdateCheck.ReleasesPage); leave = true; }
+            }
+            if (Boton("Later", L("Después", "Later"), 582, 412, 190, tone: Tono.Borde) || ImGui.IsKeyPressed(ImGuiKey.Escape)) leave = true;
+        }
+        if (leave) ImGui.CloseCurrentPopup();
         draw = saved;
         ImGui.EndPopup();
     }

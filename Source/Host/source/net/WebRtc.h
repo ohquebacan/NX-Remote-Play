@@ -1,3 +1,6 @@
+// Copyright (C) 2026 OH! QUÉ BACÁN - https://github.com/ohquebacan
+// Part of OQB Remote Play, based on NX Remote Play by ElectroTamp.
+// Free software under the GNU GPL version 2 (see LICENSE). Copies and modified versions must keep this notice.
 #pragma once
 // The least WebRTC that Chrome and Safari accept, for one guest of the console: ICE (the light half that only answers), DTLS 1.2, SRTP
 // with repeats, and the data channels the page opens. It has no thread, no socket and no clock of its own: modes/DirectoWeb.c gives it

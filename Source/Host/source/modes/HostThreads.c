@@ -1,5 +1,9 @@
+// Copyright (C) 2026 OH! QUÉ BACÁN - https://github.com/ohquebacan
+// Part of OQB Remote Play, based on NX Remote Play by ElectroTamp.
+// Free software under the GNU GPL version 2 (see LICENSE). Copies and modified versions must keep this notice.
 #include "HostThreads.h"
 #include "../core.h"
+#include "PunchWake.h"
 #include "UsbAuto.h"
 #include "Viewers.h"
 #include <stdatomic.h>
@@ -10,8 +14,16 @@
 #define LEAVE_FREE 8
 #define LINGER_NS 3000000000ULL // the capture threads outlive their last use this long, so a quick off and on reuses them
 #define RETRY_NS 2000000000ULL
+// Measured on a Switch OLED: the first program opened since the console was switched on adds about four threads to the system's, which
+// stay when it closes, and any later one adds one at most. One that may be recorded also takes the recorder from 3 to 13 while it is
+// open. None of them is there yet when the program is first seen.
+#define FIRST_PROGRAM_THREADS 4
+#define PROGRAM_THREADS 1
+#define RECORDER_THREADS 13
+#define LAST_FREE 4 // with fewer than this left, whatever is open, streaming ends
 
 bool NxrpThreadsToSpare(u32 wanted, u32 leave); // nxrp_video/applet_mitm_service.cpp
+int NxrpThreadsFree(void);
 
 typedef struct
 {
@@ -29,7 +41,7 @@ typedef struct
 
 static Slot g_slots[HostThread_Count];
 static Mutex g_lock; // never held while another lock of the module is wanted
-static bool g_ready, g_room;
+static bool g_ready, g_room, g_hurry; // g_hurry: no lingering, the console needs them now
 static u64 g_captureUntil, g_retryAt;
 
 void HostThreads_Define(HostThread which, Thread *thread, ThreadFunc function, void *stack, u32 stackSize, u32 priority)
@@ -153,6 +165,7 @@ bool HostThreads_OpenRoom(void)
     mutexLock(&g_lock);
     const bool before = g_room;
     g_room = true;
+    g_hurry = false;
     const bool ok = !g_ready || StartGroupLocked(HostThread_Audio, HostThread_Codes);
     if (!ok)
         g_room = before;
@@ -216,8 +229,10 @@ bool HostThreads_Tick(void)
     }
     const u64 now = svcGetSystemTick();
     if (g_room || busy)
-        g_captureUntil = now + armNsToTicks(LINGER_NS);
+        g_captureUntil = now + (g_hurry ? 1 : armNsToTicks(LINGER_NS));
     const bool capture = now < g_captureUntil;
+    if (!capture)
+        g_hurry = false;
     // Whoever watches for applets that need the capture memory leaves after the thread that takes it.
     bool need[HostThread_Count];
     for (int i = 0; i < HostThread_Count; i++)
@@ -261,4 +276,40 @@ bool HostThreads_Tick(void)
     reported = seen;
     NetworkSupportLine("threads: %d for streaming, room %s", seen, room ? "open" : "closed");
     return true;
+}
+
+void HostThreads_MakeWay(bool open, bool opened, u32 recorder)
+{
+    static int tight;
+    static bool ever; // a program was opened since the console was switched on
+    const bool first = opened && !ever;
+    ever |= open;
+    const int guests = Viewers_Count();
+    mutexLock(&g_lock);
+    const bool ours = g_ready && (g_room || guests);
+    mutexUnlock(&g_lock);
+    if (!ours)
+    {
+        tight = 0;
+        return;
+    }
+    const int now = NxrpThreadsFree();
+    bool fits = true;
+    if (opened && guests)
+    {
+        const int more = (first ? FIRST_PROGRAM_THREADS : PROGRAM_THREADS) +
+                         (recorder < RECORDER_THREADS ? (int)(RECORDER_THREADS - recorder) : 0);
+        fits = now - more >= LEAVE_FREE;
+        NetworkSupportLine("threads: a program opened, %d free, %d more to come: %s", now, more, fits ? "fits" : "does not fit");
+    }
+    tight = now >= LAST_FREE ? 0 : tight + 1;
+    if (fits && tight < 2)
+        return;
+    tight = 0;
+    mutexLock(&g_lock);
+    g_hurry = true;
+    g_captureUntil = 0;
+    mutexUnlock(&g_lock);
+    PunchWake_CloseBusyRoom();
+    NetworkSupportLine("threads: %s, room closed", fits ? "almost none left" : "the program that opened does not fit beside the stream");
 }

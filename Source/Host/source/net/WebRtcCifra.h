@@ -1,3 +1,6 @@
+// Copyright (C) 2026 OH! QUÉ BACÁN - https://github.com/ohquebacan
+// Part of OQB Remote Play, based on NX Remote Play by ElectroTamp.
+// Free software under the GNU GPL version 2 (see LICENSE). Copies and modified versions must keep this notice.
 #pragma once
 // AES-128 (counter mode and GCM) and SHA-1 with the processor's own instructions: what browsers use, and Cifra.h does not have. For the
 // same reason as there: every packet of the picture goes through it.

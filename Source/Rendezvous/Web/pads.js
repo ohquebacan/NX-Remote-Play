@@ -1,3 +1,6 @@
+// Copyright (C) 2026 OH! QUÉ BACÁN - https://github.com/ohquebacan
+// Part of OQB Remote Play, based on NX Remote Play by ElectroTamp.
+// Free software under the GNU GPL version 2 (see LICENSE). Copies and modified versions must keep this notice.
 'use strict';
 // Arranging the on-screen buttons (OH! QUE BACAN fork): ready-made layouts, and each group moved or resized by hand. One
 // arrangement for the phone upright and another on its side, remembered in this browser. HOME and the round menu button never move.

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 OH! QUÉ BACÁN - https://github.com/ohquebacan
+// Part of OQB Remote Play, based on NX Remote Play by ElectroTamp.
+// Free software under the GNU GPL version 2 (see LICENSE). Copies and modified versions must keep this notice.
 #pragma once
 // AES-256-GCM and the code's key derivation with the processor's own instructions. The module shares one core with the system while a
 // game runs, and the library's portable versions cost that core about ten times more per packet and several seconds per code.

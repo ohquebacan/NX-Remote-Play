@@ -1,3 +1,6 @@
+// Copyright (C) 2026 OH! QUÉ BACÁN - https://github.com/ohquebacan
+// Part of OQB Remote Play, based on NX Remote Play by ElectroTamp.
+// Free software under the GNU GPL version 2 (see LICENSE). Copies and modified versions must keep this notice.
 #pragma once
 #include <cstring>
 #include <string>
@@ -57,6 +60,7 @@ inline std::string Tr(const std::string &text)
         {"Your Session ID was already taken", "Tu ID ya estaba en uso, así que te dimos un código nuevo."},
         {"Your Session ID was more than 60 days old", "Tu código tenía más de 60 días, así que te dimos uno nuevo."},
         {"The console is too busy to open the room", "La consola está muy cargada para abrir la sala. Cierra el juego o reinicia, y prueba otra vez."},
+        {"The console is too busy to stream", "La consola está muy cargada para transmitir ese juego. Cerramos la sala para que el juego siga."},
         {"Could not create the file on the SD card.", "No se pudo crear el archivo en la SD."},
         {"Writing the file failed", "No se pudo guardar. La SD puede estar llena o protegida."},
     };

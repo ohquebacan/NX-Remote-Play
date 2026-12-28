@@ -1,3 +1,4 @@
+// Modified by OH! QUÉ BACÁN (https://github.com/ohquebacan) in December 2026 for OQB Remote Play; see CAMBIOS-OQB.md.
 // Most of the UDP code comes from hid-mitm: https://github.com/jakibaki/hid-mitm
 
 // Shared input layout and entry points for C and C++ transport callers.

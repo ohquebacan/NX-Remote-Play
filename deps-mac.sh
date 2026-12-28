@@ -1,4 +1,7 @@
 #!/bin/bash
+# Copyright (C) 2026 OH! QUÉ BACÁN - https://github.com/ohquebacan
+# Part of OQB Remote Play, based on NX Remote Play by ElectroTamp.
+# Free software under the GNU GPL version 2 (see LICENSE). Copies and modified versions must keep this notice.
 # Prepara en Build/deps/mac las bibliotecas que usa la app de Mac (Apple Silicon). Necesita Xcode y Homebrew.
 set -euo pipefail
 cd "$(dirname "$0")"; mkdir -p Build/deps/mac; cd Build/deps/mac

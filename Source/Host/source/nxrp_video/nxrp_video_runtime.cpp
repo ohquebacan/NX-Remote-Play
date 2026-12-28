@@ -1,3 +1,4 @@
+// Modified by OH! QUÉ BACÁN (https://github.com/ohquebacan) in December 2026 for OQB Remote Play; see CAMBIOS-OQB.md.
 // TCP transport video integration: server machinery derived from the reference project .
 // See Provenance/tap-video-integration-source.json and the upstream GPL-2.0 notices.
 #include <stratosphere.hpp>

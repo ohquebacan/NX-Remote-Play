@@ -1,3 +1,6 @@
+// Copyright (C) 2026 OH! QUÉ BACÁN - https://github.com/ohquebacan
+// Part of OQB Remote Play, based on NX Remote Play by ElectroTamp.
+// Free software under the GNU GPL version 2 (see LICENSE). Copies and modified versions must keep this notice.
 #pragma once
 #include <stdbool.h>
 #include <switch.h>
@@ -47,6 +50,11 @@ bool HostThreads_Running(HostThread which);
 // Every 100 ms from the watch thread: ends what is no longer needed and gives it back to the system, starts USB's when a computer
 // is attached. True once after the number of threads changed.
 bool HostThreads_Tick(void);
+
+// Every 100 ms, from the same thread. open: a program is running; opened: it was just started; recorder: threads of the console's
+// own recorder right now. With no room for both that program and the stream, the room is closed and everybody in it leaves, before the console
+// runs out and stops.
+void HostThreads_MakeWay(bool open, bool opened, u32 recorder);
 
 #ifdef __cplusplus
 }

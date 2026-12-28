@@ -1,6 +1,6 @@
 # Cambios de OH! QUÉ BACÁN
 
-Basado en NX Remote Play 1.0.0-beta.2, de ElectroTamp (GPL-2.0). Cambios del 24 al 26 de diciembre de 2026.
+Basado en NX Remote Play 1.0.0-beta.2, de ElectroTamp (GPL-2.0). Cambios del 24 al 28 de diciembre de 2026.
 
 ## Switch
 
@@ -146,3 +146,11 @@ El navegador de un teléfono entra a la consola sin una Mac o PC en medio, por e
 - `Source/Rendezvous/Web/directo.js`, `app.js`, `index.html`, `idioma.js`: la página pregunta a la computadora y a la consola, y entra con la primera que contesta.
 
 Cada teléfono usa un hilo de la consola, la mitad que una app, y unos 320 KB de memoria. Hacen falta el módulo y la página de esta versión.
+
+## Aviso de memoria y app de Mac que se actualiza sola (`+oqb.9`)
+
+- `Source/Host/nxremoteplay.json`: el módulo ya no se cierra al abrir la sala cuando a la consola le faltan hilos; ahora muestra el aviso.
+- `Source/Host/source/nxrp_video/applet_mitm_donor.cpp`: si el juego abre una página web de la consola mientras se transmite, el módulo reconoce también las dos ventanas nuevas y no toma memoria hasta que se cierran.
+- `Source/Host/source/modes/HostThreads.c`, `PunchWake.c`, `nxrp_video/applet_mitm_service.cpp`, `Source/Nro/source/Scenes/Idioma.hpp`: si alguien está conectado y se abre un juego que ya no cabe junto con la transmisión, la sala se cierra con un aviso y el juego sigue. Antes la consola podía quedarse sin hilos y detenerse.
+- `Source/Desktop/Core/SelfUpdate.cs`, `UpdateCheck.cs`, `GUI/DesktopView.cs`, `GUI/DesktopAjustes.cs`: la app de Mac se actualiza sola con un botón. Comprueba la descarga y, si la versión nueva no abre, vuelve a la anterior.
+- Cada archivo nuevo lleva el aviso de autor de OH! QUÉ BACÁN, y cada archivo de NX Remote Play que se cambió dice quién lo cambió y cuándo. Los avisos de ElectroTamp y de los demás proyectos siguen como estaban. El README explica qué pide la licencia a quien use este código.

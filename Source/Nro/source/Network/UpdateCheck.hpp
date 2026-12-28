@@ -1,3 +1,4 @@
+// Modified by OH! QUÉ BACÁN (https://github.com/ohquebacan) in December 2026 for OQB Remote Play; see CAMBIOS-OQB.md.
 #pragma once
 #include <string>
 
@@ -10,7 +11,7 @@ constexpr const char *ReleasesPage = "https://github.com/ohquebacan/NX-Remote-Pl
 // The original project, by ElectroTamp. Its QR code is in SceneHost.cpp (CodigoOriginal).
 constexpr const char *OriginalPage = "https://github.com/ElectroTamp/NX-Remote-Play";
 // Number of this edition: the N of the "+oqb.N" at the end of its release tag. Raise it with every release.
-constexpr int Edition = 8;
+constexpr int Edition = 9;
 std::string FullVersion();
 
 enum class State

@@ -1,3 +1,4 @@
+// Modified by OH! QUÉ BACÁN (https://github.com/ohquebacan) in December 2026 for OQB Remote Play; see CAMBIOS-OQB.md.
 // Included inside PunchConnector's private namespace; shares its one network worker.
 uint64_t NowUs()
 {

@@ -1,3 +1,4 @@
+// Modified by OH! QUÉ BACÁN (https://github.com/ohquebacan) in December 2026 for OQB Remote Play; see CAMBIOS-OQB.md.
 using System;
 using System.Net.Http;
 using System.Reflection;
@@ -26,11 +27,17 @@ internal static class UpdateCheck
     static Task? running;
     public static volatile State Current = State.NotChecked;
     public static string Latest = "";
+    // The Mac app of the newest release, with the size and SHA-256 GitHub publishes for it. Null when the release has none.
+    public sealed record Download(Uri Url, long Size, string Sha256);
+    public static volatile Download? MacDownload;
+    const string MacAsset = "NX-Remote-Play-Mac.dmg";
 
     // Number of this OH! QUE BACAN edition: the N of the "+oqb.N" at the end of its release tag. Raise it with every release.
-    const int Edition = 8;
+    const int Edition = 9;
     public static string Version { get; } = RunningVersion();
     public static string FullVersion => $"{Version}+oqb.{Edition}";
+    // How the interface names a version: "oqb.9", or the whole version when the number before it changed too.
+    public static string Short(string version) => Compare(version, Version) == 0 && version.IndexOf('+') is > 0 and var at ? version[(at + 1)..] : version;
     // Ends every rendezvous-server command so the server can refuse versions it no longer accepts.
     public static string RendezvousTag { get; } = " V=" + Version;
 
@@ -71,15 +78,15 @@ internal static class UpdateCheck
             using var response = await http.GetAsync(ReleasesApi);
             response.EnsureSuccessStatusCode();
             using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-            string newest = "";
+            string newest = ""; Download? mac = null;
             foreach (var release in json.RootElement.EnumerateArray())
             {
                 if (release.TryGetProperty("draft", out var draft) && draft.ValueKind == JsonValueKind.True) continue;
                 if (!release.TryGetProperty("tag_name", out var tag) || tag.GetString() is not { } name) continue;
                 if (Compare(name, "0.0.0") is null) continue;
-                if (newest.Length == 0 || IsNewer(name, newest)) newest = name;
+                if (newest.Length == 0 || IsNewer(name, newest)) { newest = name; mac = MacFile(release); }
             }
-            if (newest.Length > 0 && IsNewer(newest, FullVersion)) { Latest = newest.TrimStart('v', 'V'); Current = State.Available; }
+            if (newest.Length > 0 && IsNewer(newest, FullVersion)) { Latest = newest.TrimStart('v', 'V'); MacDownload = mac; Current = State.Available; }
             else Current = State.UpToDate;
         }
         catch (Exception ex)
@@ -87,6 +94,20 @@ internal static class UpdateCheck
             Program.LogError("update check", ex);
             Current = State.Failed;
         }
+    }
+
+    static Download? MacFile(JsonElement release)
+    {
+        if (!release.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array) return null;
+        foreach (var asset in assets.EnumerateArray())
+        {
+            if (asset.GetProperty("name").GetString() != MacAsset) continue;
+            string url = asset.GetProperty("browser_download_url").GetString() ?? "";
+            string digest = asset.TryGetProperty("digest", out var sum) && sum.ValueKind == JsonValueKind.String ? sum.GetString()! : "";
+            if (!url.StartsWith(ReleasesPage + "/download/", StringComparison.Ordinal) || !digest.StartsWith("sha256:", StringComparison.Ordinal) || digest.Length != 71) return null;
+            return asset.GetProperty("size").GetInt64() is > 0 and var size ? new Download(new Uri(url), size, digest[7..]) : null;
+        }
+        return null;
     }
 
     // Version order first; with the same version, the higher edition of this fork is the newer one.

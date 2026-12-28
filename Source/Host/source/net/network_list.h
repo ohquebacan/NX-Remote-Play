@@ -1,3 +1,6 @@
+// Copyright (C) 2026 OH! QUÉ BACÁN - https://github.com/ohquebacan
+// Part of OQB Remote Play, based on NX Remote Play by ElectroTamp.
+// Free software under the GNU GPL version 2 (see LICENSE). Copies and modified versions must keep this notice.
 // The public networks where both sides find each other, and the STUN servers that tell each its own address. Shared, identical copy:
 // Source/Host/source/net/network_list.h and Source/Nro/source/HostProtocol/network_list.h. The desktop app (Directo/ListaRedes.cs)
 // and the page (Web/directo.js) read the same file by the same rules.

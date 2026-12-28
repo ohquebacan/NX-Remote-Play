@@ -1,3 +1,4 @@
+// Modified by OH! QUÉ BACÁN (https://github.com/ohquebacan) in December 2026 for OQB Remote Play; see CAMBIOS-OQB.md.
 #include "applet_mitm_am.hpp"
 #include "applet_mitm_donor.hpp"
 #include "applet_mitm_log.hpp"

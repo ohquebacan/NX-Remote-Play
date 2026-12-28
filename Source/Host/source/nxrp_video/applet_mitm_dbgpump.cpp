@@ -1,3 +1,4 @@
+// Modified by OH! QUÉ BACÁN (https://github.com/ohquebacan) in December 2026 for OQB Remote Play; see CAMBIOS-OQB.md.
 /*
  * applet-mitm - : the debug event pump. See applet_mitm_dbgpump.hpp.
  *

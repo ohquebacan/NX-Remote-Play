@@ -1,3 +1,4 @@
+// Modified by OH! QUÉ BACÁN (https://github.com/ohquebacan) in December 2026 for OQB Remote Play; see CAMBIOS-OQB.md.
 #pragma once
 #include <switch.h>
 #include "HostingSnapshot.h"
@@ -35,3 +36,5 @@ void PunchWake_GetSnapshot(HostingSnapshot *out);
 // False: the console has too few threads left to open the room. It stays closed, a notice says why and the saved choice is kept.
 bool PunchWake_SetEnabled(bool enabled);
 void PunchWake_RoomRefused(void);
+// The console is about to run out of threads: closes the room, everybody in it leaves and a notice says why. Keeps the saved choice.
+void PunchWake_CloseBusyRoom(void);

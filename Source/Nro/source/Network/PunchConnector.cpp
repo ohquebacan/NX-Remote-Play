@@ -1,3 +1,4 @@
+// Modified by OH! QUÉ BACÁN (https://github.com/ohquebacan) in December 2026 for OQB Remote Play; see CAMBIOS-OQB.md.
 #include "PunchConnector.hpp"
 #include "ConnectorMedia.hpp"
 #include "AudioPlayer.hpp"

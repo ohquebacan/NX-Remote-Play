@@ -1,3 +1,4 @@
+// Modified by OH! QUÉ BACÁN (https://github.com/ohquebacan) in December 2026 for OQB Remote Play; see CAMBIOS-OQB.md.
 #include "PunchWake.h"
 #include "modes.h"
 #include "PunchProbe.h"
@@ -1071,12 +1072,23 @@ static bool SetEnabledLocked(bool enabled)
 
 // The app and the automatic closing may ask at the same moment: one after the other, or the choice, the threads and the file
 // could each end up with a different answer.
+static Mutex g_turn;
 bool PunchWake_SetEnabled(bool enabled)
 {
-    static Mutex turn;
-    mutexLock(&turn);
+    mutexLock(&g_turn);
     const bool ok = SetEnabledLocked(enabled);
-    mutexUnlock(&turn);
+    mutexUnlock(&g_turn);
     return ok;
+}
+
+void PunchWake_CloseBusyRoom(void)
+{
+    mutexLock(&g_turn);
+    atomic_store(&g_idleSince, 0);
+    atomic_store(&g_enabled, false);
+    HostThreads_CloseRoom();
+    mutexUnlock(&g_turn);
+    Viewers_KickAll();
+    RaiseNotice("The console is too busy to stream this game. The room was closed so the game keeps going.");
 }
 

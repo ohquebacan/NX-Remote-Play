@@ -1,3 +1,7 @@
+// Copyright (C) 2026 OH! QUÉ BACÁN - https://github.com/ohquebacan
+// Contains code of NX Remote Play, by ElectroTamp and the projects it credits (see README.md).
+// Part of OQB Remote Play, based on NX Remote Play by ElectroTamp.
+// Free software under the GNU GPL version 2 (see LICENSE). Copies and modified versions must keep this notice.
 using ImGuiNET;
 using NxRemotePlay.Client.Core;
 using NxRemotePlay.Client.Platform;
@@ -161,7 +165,7 @@ internal sealed partial class DesktopView
                 Toggle(L("Acelerar el sonido al grabar", "Speed up sound when recording"), L("Déjalo encendido salvo que una grabación suene mal.", "Leave it on unless a recording sounds wrong."), () => opt.UseSIMDAcceleration, value => opt.UseSIMDAcceleration = value);
                 break;
             default:
-                Open(L("Buscar una versión nueva", "Look for a new version"), L("Tienes la ", "You have ") + UpdateCheck.FullVersion + ".", Tr(UpdateCheck.StatusText), UpdateCheck.Start);
+                Open(L("Buscar una versión nueva", "Look for a new version"), L("Tienes la ", "You have ") + UpdateCheck.FullVersion + ".", UpdateCheck.Current == UpdateCheck.State.Available ? L("Ver la ", "See ") + UpdateCheck.Short(UpdateCheck.Latest) : Tr(UpdateCheck.StatusText), () => { if (UpdateCheck.Current == UpdateCheck.State.Available) ShowUpdate(); else UpdateCheck.Start(); });
                 Open(L("Página de descargas", "Downloads page"), UpdateCheck.ReleasesPageLabel, open, () => SystemUtil.OpenURL(UpdateCheck.ReleasesPage));
                 Open(L("Proyecto original", "Original project"), L("NX Remote Play, de ElectroTamp", "NX Remote Play, by ElectroTamp") + "  ·  " + UpdateCheck.OriginalPageLabel, open, () => SystemUtil.OpenURL(UpdateCheck.OriginalPage));
                 Open(L("Más información", "More information"), L("OQB Remote Play está basada en su trabajo. Las dos son libres, con licencia GPL-2.0.", "OQB Remote Play is based on their work. Both are free software under the GPL-2.0 license."), open, () => SystemUtil.OpenURL(UpdateCheck.ProjectPage));

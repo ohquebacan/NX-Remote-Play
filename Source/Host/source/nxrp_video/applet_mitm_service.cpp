@@ -1,3 +1,4 @@
+// Modified by OH! QUÉ BACÁN (https://github.com/ohquebacan) in December 2026 for OQB Remote Play; see CAMBIOS-OQB.md.
 #include "applet_mitm_service.hpp"
 #include <cstdio>
 #include <cstring>
@@ -730,6 +731,28 @@ void ReportThreads()
     SupportLine("threads: %u in %d processes, %u not readable (rc=0x%x)", total, n, refused, last);
 }
 
+/* How many threads one program has now; 0 when it is not running. */
+u32 ThreadsOf(u64 tid)
+{
+    static u64 tids[64];
+    os::ProcessId pid{};
+    if (R_FAILED(::ams::pm::dmnt::GetProcessId(std::addressof(pid), ncm::ProgramId{tid})))
+    {
+        return 0;
+    }
+    os::NativeHandle h = os::InvalidNativeHandle;
+    ncm::ProgramLocation loc = {};
+    cfg::OverrideStatus st = {};
+    if (R_FAILED(::ams::pm::dmnt::AtmosphereGetProcessInfo(std::addressof(h), std::addressof(loc), std::addressof(st), pid)))
+    {
+        return 0;
+    }
+    s32 threads = 0;
+    const ::Result rc = ::svcGetThreadList(&threads, tids, 64, h);
+    os::CloseNativeHandle(h);
+    return R_SUCCEEDED(rc) ? static_cast<u32>(threads) : 0;
+}
+
 void AppWatchThread(void *)
 {
     u32 looks = 0;
@@ -743,6 +766,8 @@ void AppWatchThread(void *)
         os::ProcessId pid{};
         const u64 now = R_SUCCEEDED(::ams::pm::dmnt::GetApplicationProcessId(std::addressof(pid))) ? pid.value : 0;
         g_app_pid.store(now, std::memory_order_relaxed);
+        const bool opened = now != last && now != 0;
+        HostThreads_MakeWay(now != 0, opened, opened ? ThreadsOf(UINT64_C(0x0100000000000035)) : 0);
         if (now != last)
         {
             // Track the running program for capture.
@@ -780,6 +805,18 @@ bool SystemThreadsToSpare(u32 wanted, u64 leave)
 extern "C" bool NxrpThreadsToSpare(u32 wanted, u32 leave)
 {
     return SystemThreadsToSpare(wanted, leave);
+}
+/* How many the whole system can still make; plenty when it cannot be read. */
+extern "C" int NxrpThreadsFree(void)
+{
+    u64 used = 0, limit = 0;
+    if (R_FAILED(::ams::pm::dmnt::AtmosphereGetCurrentLimitInfo(std::addressof(used), std::addressof(limit),
+                                                                ::ams::pm::ResourceLimitGroup_System,
+                                                                svc::LimitableResource_ThreadCountMax)))
+    {
+        return 1000;
+    }
+    return static_cast<int>(limit) - static_cast<int>(used);
 }
 
 void StartAppWatch()
