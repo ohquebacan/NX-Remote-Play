@@ -1,3 +1,6 @@
+// Copyright (C) 2026 OH! QUÉ BACÁN - https://github.com/ohquebacan
+// Part of OQB Remote Play, based on NX Remote Play by ElectroTamp.
+// Free software under the GNU GPL version 2 (see LICENSE). Copies and modified versions must keep this notice.
 'use strict';
 // Joins a room with only its code, without any server of this project (OH! QUE BACAN fork). The browser's counterpart of
 // Source/Desktop/Directo: both sides derive a mailbox name and a key from the code, pass a few sealed letters through public

@@ -1,3 +1,4 @@
+// Modified by OH! QUÉ BACÁN (https://github.com/ohquebacan) in December 2026 for OQB Remote Play; see CAMBIOS-OQB.md.
 'use strict';
 const el = (id) => document.getElementById(id);
 // Log kept in memory for "Export logs". It never holds a ticket, password, Session ID, token or network address.
@@ -59,7 +60,7 @@ async function exportLogs() {
 }
 // Update check: asks GitHub for the newest published release and compares its tag with this page's version.
 // The desktop app, the Android app and the Switch app make the same check (COMPATIBILITY.md "Update check").
-const NX_WEB_VERSION = '1.0.0-beta.2+oqb.8'; // "+oqb.N": edition of the OH! QUE BACAN fork; raise it with every release
+const NX_WEB_VERSION = '1.0.0-beta.2+oqb.9'; // "+oqb.N": edition of the OH! QUE BACAN fork; raise it with every release
 const NX_RELEASES_API = 'https://api.github.com/repos/ohquebacan/NX-Remote-Play/releases?per_page=10';
 let updateRunning = false,
   updateAnnounced = false;

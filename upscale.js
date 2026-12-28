@@ -1,3 +1,4 @@
+// Modified by OH! QUÉ BACÁN (https://github.com/ohquebacan) in December 2026 for OQB Remote Play; see CAMBIOS-OQB.md.
 'use strict';
 // Picture upscaling in the browser. The Switch sends 1280x720; when the picture is shown larger than that, the browser stretches it with
 // plain bilinear filtering. With this on (menu: "Picture upscaling"), each decoded video frame is drawn on a WebGL canvas over the video:
